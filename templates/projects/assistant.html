@@ -1,0 +1,37 @@
+<section class="ide-agent" data-assistant-url="{% url 'projects_api:assistant:conversations' project.id %}">
+    <div class="ide-agent-history">
+        <label>Conversation <select data-agent-history><option value="">New conversation</option></select></label>
+        <div class="ide-file-controls">
+            <button type="button" data-agent-new>New</button>
+            <button type="button" data-agent-delete disabled>Delete</button>
+        </div>
+    </div>
+    <div class="ide-agent-messages" data-agent-messages aria-label="Conversation messages"></div>
+    <form class="ide-agent-form" data-agent-form>
+        {% csrf_token %}
+        <label>Model <select name="model" required disabled></select></label>
+        <label>Referenced files <textarea name="files" rows="2" spellcheck="false" placeholder="One workspace path per line"></textarea></label>
+        <button type="button" data-agent-reference>Use selected file</button>
+        <label>Text attachments <input type="file" name="attachments" accept=".txt,.log,.md,.ts,.js,.json" multiple></label>
+        <label>Ask the assistant <textarea name="message" rows="3" required maxlength="8000" placeholder="Describe the Playwright change"></textarea></label>
+        <p class="ide-hint">Your request, referenced files, and attachments are sent to the selected provider.</p>
+        <div class="ide-file-controls">
+            <button type="submit" data-agent-send disabled>Send</button>
+            <button type="button" data-agent-stop disabled>Stop</button>
+        </div>
+    </form>
+    <p class="ide-hint ide-agent-status" role="status" data-agent-status>Loading assistant…</p>
+    <dialog class="ide-file-dialog ide-agent-review" data-agent-review aria-labelledby="ide-agent-review-title">
+        <h2 id="ide-agent-review-title" data-agent-review-title></h2>
+        <div class="ide-agent-diff">
+            <section><h3>Before</h3><pre data-agent-before></pre></section>
+            <section><h3>Proposed</h3><pre data-agent-after></pre></section>
+        </div>
+        <p class="ide-hint" role="alert" data-agent-review-error></p>
+        <div class="ide-file-controls">
+            <button type="button" data-agent-apply>Apply change</button>
+            <button type="button" data-agent-reject>Reject</button>
+            <button type="button" data-agent-dismiss>Close</button>
+        </div>
+    </dialog>
+</section>

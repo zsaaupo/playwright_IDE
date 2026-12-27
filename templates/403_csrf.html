@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Request expired · eQA{% endblock %}
+{% block content %}
+<section class="panel" aria-labelledby="page-title">
+    <h1 id="page-title">Request expired</h1>
+    <p>Open the form again and resubmit.</p>
+    <nav class="form-links" aria-label="Account actions">
+        <a href="{% url 'accounts:login' %}">Go to sign in</a>
+    </nav>
+</section>
+{% endblock %}

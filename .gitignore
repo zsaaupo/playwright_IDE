@@ -1,0 +1,28 @@
+# Local environment variables and credentials
+.env
+.env.*
+!.env.example
+
+# Python development files
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+
+# Local database and IDE configuration
+/.postgres/
+/.terminal-workspace/
+.idea/
+
+# User-uploaded files
+media/
+
+# Local agent configuration
+/.agents/
+
+# Local app data and generated assets
+/storage/
+/staticfiles/
+/static/css/app.css
+/static/vendor/monaco/
+/node_modules/

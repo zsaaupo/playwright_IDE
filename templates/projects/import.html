@@ -1,0 +1,22 @@
+{% extends "projects/base.html" %}
+{% load static %}
+{% block title %}Open project folder · eQA{% endblock %}
+{% block head_extra %}<script src="{% static 'js/project-import.js' %}" defer></script>{% endblock %}
+{% block content %}
+<nav class="project-back" aria-label="Projects navigation">
+    <a href="{% url 'projects:dashboard' %}">All projects</a>
+</nav>
+<div class="project-heading">
+    <h1>Open project folder</h1>
+</div>
+<form method="post" enctype="multipart/form-data" class="panel project-section project-form" data-project-import>
+    {% csrf_token %}
+    <p class="project-description">Import a folder or ZIP into a private workspace shared by Explorer, Monaco, and PowerShell.</p>
+    {% include "components/form_fields.html" %}
+    <p class="project-description" role="status" data-import-status></p>
+    <div class="project-form-actions">
+        <button type="submit" class="primary-button">Import and open</button>
+        <a href="{% url 'projects:dashboard' %}">Cancel</a>
+    </div>
+</form>
+{% endblock %}

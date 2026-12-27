@@ -1,0 +1,41 @@
+{% extends "projects/base.html" %}
+{% block title %}{% if project %}Project settings{% else %}New project{% endif %} · eQA{% endblock %}
+{% block content %}
+<nav class="project-back" aria-label="Projects navigation">
+    {% if project %}
+        <a href="{% url 'projects:detail' project.id %}">{{ project.name }}</a>
+    {% else %}
+        <a href="{% url 'projects:dashboard' %}">All projects</a>
+    {% endif %}
+</nav>
+<div class="project-heading">
+    <h1>{% if project %}Project settings{% else %}New project{% endif %}</h1>
+</div>
+{% if revision_conflict %}
+    <p class="project-error" role="alert">
+        Another save changed this project. <a href="{% url 'projects:settings' project.id %}">Reload settings</a> to get its latest revision.
+    </p>
+{% endif %}
+<form method="post" class="project-form">
+    {% csrf_token %}
+    <div class="project-detail-grid">
+        <section class="panel project-section" aria-labelledby="project-heading">
+            <h2 id="project-heading">Project details</h2>
+            {% include "components/form_fields.html" %}
+        </section>
+        <section class="panel project-section" aria-labelledby="settings-heading">
+            <h2 id="settings-heading">Playwright settings</h2>
+            <p>Terminal runs use the workspace’s <code>playwright.config.ts</code> and command-line flags.</p>
+            {% include "components/form_fields.html" with form=settings_form %}
+        </section>
+    </div>
+    <div class="project-form-actions">
+        <button type="submit" class="primary-button">{% if project %}Save settings{% else %}Create project{% endif %}</button>
+        {% if project %}
+            <a href="{% url 'projects:detail' project.id %}">Cancel</a>
+        {% else %}
+            <a href="{% url 'projects:dashboard' %}">Cancel</a>
+        {% endif %}
+    </div>
+</form>
+{% endblock %}

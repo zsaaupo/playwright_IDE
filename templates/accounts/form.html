@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ flow.title }} · eQA{% endblock %}
+{% block content %}
+<section class="panel" aria-labelledby="page-title">
+    <h1 id="page-title">{{ flow.title }}</h1>
+    <form method="post" class="account-form">
+        {% csrf_token %}
+        {% include "components/form_fields.html" %}
+        <button type="submit" class="primary-button">{{ flow.button }}</button>
+    </form>
+    {% if flow.links %}
+        <nav class="form-links" aria-label="Account actions">
+            {% for route, label in flow.links %}
+                {% with named_route="accounts:"|add:route %}
+                    <a href="{% url named_route %}">{{ label }}</a>
+                {% endwith %}
+            {% endfor %}
+        </nav>
+    {% endif %}
+</section>
+{% endblock %}

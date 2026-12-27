@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Delete project · eQA{% endblock %}
+{% block content %}
+<section class="panel" aria-labelledby="page-title">
+    <h1 id="page-title">Delete {{ project.name }}?</h1>
+    <p class="project-description">This removes the project, its workspace files, settings, and saved revisions.</p>
+    <form method="post" class="project-form-actions">
+        {% csrf_token %}
+        <button type="submit" class="danger-button">Delete project</button>
+        <a href="{% url 'projects:detail' project.id %}">Cancel</a>
+    </form>
+</section>
+{% endblock %}

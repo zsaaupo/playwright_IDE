@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Workspace · eQA{% endblock %}
+{% block content %}
+<section class="panel" aria-labelledby="page-title">
+    <h1 id="page-title">Your workspace</h1>
+    <p class="account-email">Signed in as {{ user.email }}</p>
+    <nav class="form-links" aria-label="Workspace actions">
+        <a href="{% url 'projects:dashboard' %}">View projects</a>
+        <a href="{% url 'accounts:profile' %}">Manage profile</a>
+    </nav>
+</section>
+{% endblock %}

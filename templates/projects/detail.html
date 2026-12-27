@@ -1,0 +1,49 @@
+{% extends "projects/base.html" %}
+{% block title %}{{ project.name }} · eQA{% endblock %}
+{% block content %}
+<nav class="project-back" aria-label="Projects navigation">
+    <a href="{% url 'projects:dashboard' %}">All projects</a>
+</nav>
+<div class="project-heading">
+    <h1>{{ project.name }}</h1>
+    <div class="project-form-actions overview-actions">
+        <a href="{% url 'projects:settings' project.id %}">Edit settings</a>
+        <form method="post" action="{% url 'projects:open' project.id %}">
+            {% csrf_token %}
+            <input type="hidden" name="destination" value="workspace">
+            <button class="primary-button" type="submit">Open workspace</button>
+        </form>
+    </div>
+</div>
+
+<div class="project-detail-grid">
+    <section class="panel project-section" aria-labelledby="target-heading">
+        <h2 id="target-heading">Website target</h2>
+        {% if project.target.url %}
+            <p class="project-url">{{ project.target.url }}</p>
+        {% else %}
+            <p class="project-meta">Add the application URL in <a href="{% url 'projects:settings' project.id %}">project settings</a> when it is available.</p>
+        {% endif %}
+        {% if project.description %}
+            <p class="project-description">{{ project.description }}</p>
+        {% endif %}
+        <p class="project-meta">Revision {{ project.revision }}</p>
+    </section>
+    <section class="panel project-section" aria-labelledby="playwright-heading">
+        <h2 id="playwright-heading">Playwright settings</h2>
+        <dl class="project-settings-summary">
+            <div><dt>Browser</dt><dd>{{ project.settings.get_browser_display }}</dd></div>
+            <div><dt>Mode</dt><dd>{% if project.settings.headless %}Headless{% else %}Headed{% endif %}</dd></div>
+            <div><dt>Workers</dt><dd>{{ project.settings.workers }}</dd></div>
+            <div><dt>Retries</dt><dd>{{ project.settings.retries }}</dd></div>
+            <div><dt>Test timeout</dt><dd>{{ project.settings.timeout_ms }} ms</dd></div>
+            <div><dt>Screenshot</dt><dd>{{ project.settings.get_screenshot_display }}</dd></div>
+            <div><dt>Video</dt><dd>{{ project.settings.get_video_display }}</dd></div>
+            <div><dt>Trace</dt><dd>{{ project.settings.get_trace_display }}</dd></div>
+        </dl>
+    </section>
+</div>
+<nav class="form-links" aria-label="Manage project">
+    <a class="danger-link" href="{% url 'projects:delete' project.id %}">Delete project</a>
+</nav>
+{% endblock %}

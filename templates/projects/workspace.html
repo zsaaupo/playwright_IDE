@@ -1,0 +1,281 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ project.name }} · eQA Workspace{% endblock %}
+{% block head_extra %}
+<link rel="stylesheet" href="{% static 'vendor/monaco/workspace-files.css' %}">
+<link rel="stylesheet" href="{% static 'css/workspace.css' %}">
+<script src="{% static 'js/workspace.js' %}" defer></script>
+<script src="{% static 'js/workspace-assistant.js' %}" defer></script>
+<script type="module" src="{% static 'vendor/monaco/workspace-files.js' %}"></script>
+{% if local_terminal %}
+<link rel="stylesheet" href="{% static 'vendor/monaco/workspace-terminal.css' %}">
+<script type="module" src="{% static 'vendor/monaco/workspace-terminal.js' %}"></script>
+{% endif %}
+{% endblock %}
+{% block body_class %}ide-page{% endblock %}
+{% block site_header %}{% endblock %}
+{% block page_class %}ide-main{% endblock %}
+{% block content %}
+<div class="ide" data-workspace data-user="{{ user.pk }}" data-project="{{ project.id }}"
+     data-files-url="{% url 'projects_api:workspace_files:entries' project.id %}"
+     data-file-content-url="{% url 'projects_api:workspace_files:content' project.id %}"
+     data-file-context-url="{% url 'projects_api:workspace_files:editor-context' project.id %}"
+     data-file-move-url="{% url 'projects_api:workspace_files:move' project.id %}"
+     data-file-search-url="{% url 'projects_api:workspace_files:search' project.id %}"
+     data-file-download-url="{% url 'projects_api:workspace_files:download' project.id %}">
+    <header class="ide-top">
+        <div class="ide-toolbar">
+            <a class="brand ide-brand" href="{% url 'projects:dashboard' %}" aria-label="eQA projects">e<span>QA</span></a>
+            <nav class="ide-menus" aria-label="Workspace menu">
+                <details class="ide-menu">
+                    <summary>File</summary>
+                    <div class="ide-menu-items">
+                        <a href="{% url 'projects:detail' project.id %}">Project overview</a>
+                        <a href="{% url 'projects:settings' project.id %}">Project settings</a>
+                        <a href="{% url 'projects:dashboard' %}">All projects</a>
+                    </div>
+                </details>
+                <details class="ide-menu">
+                    <summary>View</summary>
+                    <div class="ide-menu-items">
+                        <button type="button" data-toggle="explorer" aria-controls="ide-explorer" aria-expanded="true">
+                            Explorer <kbd>Alt+Shift+E</kbd>
+                        </button>
+                        <button type="button" data-toggle="assistant" aria-controls="ide-assistant" aria-expanded="true">
+                            AI assistant <kbd>Alt+Shift+A</kbd>
+                        </button>
+                        <button type="button" data-toggle="panel" aria-controls="ide-panel" aria-expanded="true">
+                            Bottom panel <kbd>Alt+Shift+T</kbd>
+                        </button>
+                        <form class="ide-theme" data-theme-form method="post" action="{% url 'accounts_api:profile' %}">
+                            {% csrf_token %}
+                            <label for="ide-theme">Theme</label>
+                            <select id="ide-theme" name="theme">
+                                {% with theme=user.preferences.theme|default:"system" %}
+                                    <option value="system"{% if theme == "system" %} selected{% endif %}>System</option>
+                                    <option value="light"{% if theme == "light" %} selected{% endif %}>Light</option>
+                                    <option value="dark"{% if theme == "dark" %} selected{% endif %}>Dark</option>
+                                {% endwith %}
+                            </select>
+                        </form>
+                    </div>
+                </details>
+                <details class="ide-menu">
+                    <summary>Run</summary>
+                    <div class="ide-menu-items">
+                        <button type="button" data-reveal-tab="terminal">Open terminal</button>
+                    </div>
+                </details>
+                <details class="ide-menu">
+                    <summary>Terminal</summary>
+                    <div class="ide-menu-items">
+                        <button type="button" data-reveal-tab="terminal">Show terminal</button>
+                        <button type="button" data-expand aria-controls="ide-panel" aria-expanded="false">
+                            <span data-expand-label>Maximize panel</span> <kbd>Alt+Shift+M</kbd>
+                        </button>
+                    </div>
+                </details>
+            </nav>
+        </div>
+        <h1 class="ide-title" title="{{ project.name }}">{{ project.name }}</h1>
+        <a class="ide-profile" href="{% url 'accounts:profile' %}" title="Account profile">Profile</a>
+    </header>
+
+    <div class="ide-body" data-ide-body>
+        <nav class="ide-activity" aria-label="Workspace panels">
+            <button type="button" data-toggle="explorer" data-activity="explorer"
+                    aria-label="Explorer" aria-controls="ide-explorer" aria-expanded="true"
+                    aria-keyshortcuts="Alt+Shift+E" title="Explorer (Alt+Shift+E)">
+                <span aria-hidden="true">▤</span>
+            </button>
+            <button type="button" data-toggle="assistant" data-activity="assistant"
+                    aria-label="AI assistant" aria-controls="ide-assistant" aria-expanded="true"
+                    aria-keyshortcuts="Alt+Shift+A" title="AI assistant (Alt+Shift+A)">
+                <span aria-hidden="true">◇</span>
+            </button>
+            <button type="button" data-toggle="panel" data-activity="panel"
+                    aria-label="Bottom panel" aria-controls="ide-panel" aria-expanded="true"
+                    aria-keyshortcuts="Alt+Shift+T" title="Bottom panel (Alt+Shift+T)">
+                <span aria-hidden="true">›_</span>
+            </button>
+        </nav>
+
+        <aside class="ide-side ide-explorer" id="ide-explorer" aria-labelledby="ide-explorer-title">
+            <div class="ide-panel-bar">
+                <h2 id="ide-explorer-title">Explorer</h2>
+                <button class="ide-icon" type="button" data-toggle="explorer" data-drawer-close
+                        aria-label="Close Explorer" title="Close Explorer" aria-controls="ide-explorer" aria-expanded="true">×</button>
+            </div>
+            <p class="ide-side-label">{{ project.name }}</p>
+            <div class="ide-file-controls">
+                <button type="button" data-file-action="new-file">New file</button>
+                <button type="button" data-file-action="new-folder">New folder</button>
+                <button type="button" data-file-refresh>Refresh</button>
+            </div>
+            <form class="ide-file-search" data-file-search-form role="search">
+                <input type="search" name="query" maxlength="120" placeholder="Find files or folders" aria-label="Find files or folders">
+                <button type="submit">Find</button>
+            </form>
+            <p class="ide-hint ide-file-feedback" role="status" data-file-feedback>Loading files…</p>
+            <div class="ide-file-tree" data-file-tree aria-label="Project files" aria-busy="true"></div>
+            <div class="ide-file-selection" data-file-selection hidden>
+                <p class="ide-hint" data-file-selected-label></p>
+                <div class="ide-file-controls">
+                    <button type="button" data-file-action="rename">Rename</button>
+                    <button type="button" data-file-action="move">Move</button>
+                    <button type="button" data-file-action="delete">Delete</button>
+                    <a data-file-selected-download>Download</a>
+                </div>
+            </div>
+        </aside>
+        <div class="ide-sash ide-explorer-sash" data-sash="explorer" role="separator" tabindex="0"
+             aria-label="Resize Explorer" aria-controls="ide-explorer" aria-orientation="vertical"
+             aria-valuemin="176" aria-valuemax="420" aria-valuenow="232"></div>
+
+        <div class="ide-center" data-ide-center>
+            <section class="ide-editor" id="ide-editor" aria-labelledby="ide-editor-title">
+                <div class="ide-editor-header">
+                    <div class="ide-panel-bar ide-editor-bar">
+                        <h2 id="ide-editor-title" data-current-file>Editor</h2>
+                        <div class="ide-file-controls" data-file-editor-actions hidden>
+                            <button type="button" data-file-compare>Compare</button>
+                            <button type="button" data-file-save aria-keyshortcuts="Control+S Meta+S" disabled>Save</button>
+                        </div>
+                    </div>
+                    <div class="ide-editor-tabs" data-editor-tabs role="tablist" aria-label="Open files" hidden></div>
+                </div>
+                <div class="ide-empty ide-editor-empty" data-file-editor-empty>
+                    <span class="ide-empty-mark" aria-hidden="true">&lt;/&gt;</span>
+                    <p>No file open</p>
+                </div>
+                <div class="ide-text-editor" id="ide-document-panel" data-file-editor role="tabpanel" hidden>
+                    <div class="ide-monaco" data-monaco></div>
+                    <section class="ide-editor-review" data-editor-review aria-labelledby="ide-review-title" hidden>
+                        <div class="ide-panel-bar ide-review-bar">
+                            <h3 id="ide-review-title" data-review-title></h3>
+                            <div class="ide-file-controls">
+                                <button type="button" data-review-keep>Keep draft</button>
+                                <button type="button" data-review-use>Use saved</button>
+                                <button type="button" data-review-close>Close comparison</button>
+                            </div>
+                        </div>
+                        <div class="ide-monaco" data-monaco-diff></div>
+                    </section>
+                    <p class="ide-hint ide-file-feedback" role="status" data-file-editor-feedback></p>
+                    <p class="ide-hint ide-file-feedback" role="status" data-editor-language-status></p>
+                </div>
+            </section>
+            <div class="ide-sash ide-panel-sash" data-sash="panel" role="separator" tabindex="0"
+                 aria-label="Resize bottom panel" aria-controls="ide-panel" aria-orientation="horizontal"
+                 aria-valuemin="108" aria-valuemax="560" aria-valuenow="218"></div>
+            <section class="ide-bottom" id="ide-panel" aria-label="Bottom panel">
+                <div class="ide-panel-bar ide-bottom-bar">
+                    <div class="ide-tabs" role="tablist" aria-label="Terminal and output">
+                        <button id="ide-tab-terminal" type="button" role="tab" data-tab="terminal"
+                                aria-controls="ide-tabpanel-terminal" aria-selected="true">Terminal</button>
+                        <button id="ide-tab-output" type="button" role="tab" data-tab="output" tabindex="-1"
+                                aria-controls="ide-tabpanel-output" aria-selected="false">Output</button>
+                        <button id="ide-tab-results" type="button" role="tab" data-tab="results" tabindex="-1"
+                                aria-controls="ide-tabpanel-results" aria-selected="false">Results</button>
+                    </div>
+                    <div class="ide-panel-actions">
+                        <button type="button" class="ide-icon" data-expand data-expand-icon
+                                aria-label="Maximize panel" title="Maximize panel"
+                                aria-controls="ide-panel" aria-expanded="false" aria-keyshortcuts="Alt+Shift+M">↥</button>
+                        <button type="button" class="ide-icon" data-toggle="panel"
+                                aria-label="Close bottom panel" title="Close bottom panel"
+                                aria-controls="ide-panel" aria-expanded="true">×</button>
+                    </div>
+                </div>
+                <div class="ide-tabpanel{% if local_terminal %} ide-terminal{% else %} ide-hint{% endif %}"
+                     id="ide-tabpanel-terminal" role="tabpanel" aria-labelledby="ide-tab-terminal" tabindex="0"
+                     {% if local_terminal %} data-local-terminal
+                     data-ticket-url="{% url 'projects_api:terminal-ticket' project.id %}"
+                     data-socket-path="/ws/projects/{{ project.id }}/terminal/"{% endif %}>
+                    {% if local_terminal %}
+                        <div class="ide-terminal-bar">
+                            <span class="ide-terminal-host">Local PowerShell</span>
+                            <span class="ide-hint" role="status" data-terminal-status>Connecting…</span>
+                            <div class="ide-file-controls">
+                                <button type="button" data-terminal-action="create" disabled>New terminal</button>
+                                <button type="button" data-terminal-reconnect hidden>Reconnect</button>
+                            </div>
+                        </div>
+                        <div class="ide-terminal-toolbar" data-terminal-tools hidden>
+                            <div class="ide-editor-tabs" role="tablist" aria-label="Local terminals" data-terminal-tabs></div>
+                            <div class="ide-file-controls" aria-label="Active terminal controls">
+                                <button type="button" data-terminal-action="rename">Rename</button>
+                                <button type="button" data-terminal-action="interrupt">Interrupt</button>
+                                <button type="button" data-terminal-action="clear">Clear</button>
+                                <button type="button" data-terminal-action="close">Close</button>
+                            </div>
+                        </div>
+                        <div class="ide-terminal-screens" data-terminal-screens>
+                            <p class="ide-hint ide-terminal-empty" data-terminal-empty>No terminal session.</p>
+                        </div>
+                        <dialog class="ide-file-dialog" data-terminal-rename aria-labelledby="terminal-rename-title">
+                            <form data-terminal-rename-form>
+                                <h2 id="terminal-rename-title">Rename terminal</h2>
+                                <label>Terminal name <input name="name" required maxlength="32"></label>
+                                <div class="ide-file-controls">
+                                    <button type="submit">Rename</button>
+                                    <button type="button" data-terminal-rename-cancel>Cancel</button>
+                                </div>
+                            </form>
+                        </dialog>
+                    {% else %}
+                        Local PowerShell is unavailable for this account or connection.
+                    {% endif %}
+                </div>
+                <div class="ide-tabpanel ide-hint" id="ide-tabpanel-output" role="tabpanel"
+                     aria-labelledby="ide-tab-output" tabindex="0" hidden>
+                    Playwright output appears in the terminal where you start the run.
+                </div>
+                <div class="ide-tabpanel ide-hint" id="ide-tabpanel-results" role="tabpanel"
+                     aria-labelledby="ide-tab-results" tabindex="0" hidden>
+                    Open the most recent HTML report from the project terminal with
+                    <code>npm.cmd exec -- playwright show-report</code>.
+                </div>
+            </section>
+        </div>
+
+        <div class="ide-sash ide-assistant-sash" data-sash="assistant" role="separator" tabindex="0"
+             aria-label="Resize AI assistant" aria-controls="ide-assistant" aria-orientation="vertical"
+             aria-valuemin="208" aria-valuemax="480" aria-valuenow="286"></div>
+        <aside class="ide-side ide-assistant" id="ide-assistant" aria-labelledby="ide-assistant-title">
+            <div class="ide-panel-bar">
+                <h2 id="ide-assistant-title">AI assistant</h2>
+                <button class="ide-icon" type="button" data-toggle="assistant" data-drawer-close
+                        aria-label="Close AI assistant" title="Close AI assistant"
+                        aria-controls="ide-assistant" aria-expanded="true">×</button>
+            </div>
+            {% include "projects/assistant.html" %}
+        </aside>
+        <button class="ide-scrim" type="button" data-scrim aria-label="Close workspace sidebar" tabindex="-1" hidden></button>
+    </div>
+
+    <footer class="ide-status" aria-label="Workspace status">
+        <div class="ide-status-items">
+            <span>Playwright</span>
+            <span>{{ project.settings.get_browser_display }}</span>
+            <span>{% if project.settings.headless %}Headless{% else %}Headed{% endif %}</span>
+        </div>
+        <p class="ide-feedback" role="status" data-workspace-feedback></p>
+    </footer>
+    <dialog class="ide-file-dialog" data-file-dialog aria-labelledby="ide-file-dialog-title">
+        <form data-file-dialog-form>
+            <h2 id="ide-file-dialog-title" data-file-dialog-title></h2>
+            <p data-file-dialog-description></p>
+            <label data-file-dialog-label>
+                <span data-file-dialog-field></span>
+                <input name="path" maxlength="512" autocomplete="off" spellcheck="false">
+            </label>
+            <p class="ide-hint" role="alert" data-file-dialog-error></p>
+            <div class="ide-file-controls">
+                <button type="submit" data-file-dialog-submit>Apply</button>
+                <button type="button" data-file-dialog-cancel>Cancel</button>
+            </div>
+        </form>
+    </dialog>
+</div>
+{% endblock %}

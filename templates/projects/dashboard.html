@@ -1,0 +1,67 @@
+{% extends "projects/base.html" %}
+{% block title %}Projects · eQA{% endblock %}
+{% block content %}
+<div class="project-heading">
+    <h1>Your projects</h1>
+    <div class="project-form-actions">
+        <a href="{% url 'projects:import' %}">Open folder</a>
+        <a class="primary-button" href="{% url 'projects:create' %}">New project</a>
+    </div>
+</div>
+
+{% if recent_projects %}
+<section class="project-section" aria-labelledby="recent-heading">
+    <h2 id="recent-heading">Recently opened</h2>
+    <ul class="recent-projects">
+        {% for project in recent_projects %}
+            <li>
+                <form method="post" action="{% url 'projects:open' project.id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="destination" value="workspace">
+                    <button class="recent-project" type="submit">
+                        <span class="project-name">{{ project.name }}</span>
+                        <span class="project-meta">Opened {{ project.last_opened_at|timesince }} ago</span>
+                    </button>
+                </form>
+            </li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
+
+{% if page.object_list %}
+<section class="project-section" aria-labelledby="all-heading">
+    <h2 id="all-heading">All projects</h2>
+    <div class="project-grid">
+        {% for project in page %}
+            <article class="panel project-card">
+                <div>
+                    <h3>{{ project.name }}</h3>
+                    {% if project.target.url %}<p class="project-url">{{ project.target.url|truncatechars:110 }}</p>{% endif %}
+                </div>
+                <div class="project-card-actions">
+                    <form method="post" action="{% url 'projects:open' project.id %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="destination" value="workspace">
+                        <button class="text-button" type="submit" aria-label="Open {{ project.name }}">Open project</button>
+                    </form>
+                    <a href="{% url 'projects:settings' project.id %}" aria-label="Settings for {{ project.name }}">Settings</a>
+                </div>
+            </article>
+        {% endfor %}
+    </div>
+    {% if page.has_other_pages %}
+        <nav class="form-links" aria-label="Projects pages">
+            {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Previous</a>{% endif %}
+            <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+            {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Next</a>{% endif %}
+        </nav>
+    {% endif %}
+</section>
+{% else %}
+    <section class="panel project-section" aria-labelledby="empty-heading">
+        <h2 id="empty-heading">No projects yet</h2>
+        <p class="project-meta">Create a project or open an existing folder or ZIP.</p>
+    </section>
+{% endif %}
+{% endblock %}
