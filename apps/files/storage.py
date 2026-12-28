@@ -36,37 +36,47 @@ class WorkspaceProblem(Exception):
         self.status = status
 
 
-def valid_name(name):
-    lower = name.casefold()
-    if lower == ".env.example":
-        return True
+def valid_path_name(name):
     return (
-        bool(name) and len(name) <= 255 and name == name.strip()
-        and name not in {".", ".."} and "/" not in name and "\\" not in name
+        bool(name) and name not in {".", ".."} and "/" not in name and "\\" not in name
         and ":" not in name
         and not ntpath.isreserved(name) and not any(0xD800 <= ord(char) <= 0xDFFF for char in name)
-        and lower not in PRIVATE_NAMES and lower != ".env"
-        and not lower.startswith((".env.", ".eqa-"))
     )
 
 
-def components(value, *, allow_root=False) -> tuple[str, ...]:
+def valid_name(name):
+    lower = name.casefold()
+    dotenv = lower == ".env" or (lower.startswith(".env.") and lower != ".env.example")
+    return (
+        len(name) <= 255 and name == name.strip() and valid_path_name(name)
+        and lower not in PRIVATE_NAMES and not lower.startswith(".eqa-")
+        and not dotenv
+    )
+
+
+def components(value, *, allow_root=False, explorer=False) -> tuple[str, ...]:
     if value == "" and allow_root:
         return ()
     parts = tuple(value.split("/"))
-    if len(value) > MAX_PATH or len(parts) > MAX_DEPTH or not all(map(valid_name, parts)):
+    if explorer:
+        valid = all(map(valid_path_name, parts))
+    else:
+        valid = len(value) <= MAX_PATH and len(parts) <= MAX_DEPTH and all(map(valid_name, parts))
+    if not valid:
         raise WorkspaceProblem("invalid_path", "Enter a valid workspace-relative path.")
     return parts
 
 
-def entry_kind(info):
+def entry_kind(info, *, include_special=False):
     if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-        return None
+        return "link" if include_special else None
     if stat.S_ISDIR(info.st_mode):
         return "folder"
-    if stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
-        return "file"
-    return None
+    if stat.S_ISREG(info.st_mode):
+        if info.st_nlink == 1:
+            return "file"
+        return "link" if include_special else None
+    return "special" if include_special else None
 
 
 def require_directory(path):
@@ -181,31 +191,39 @@ def folder_order(entry):
     return (entry["kind"] != "folder", entry["name"].casefold(), entry["name"])
 
 
-def validated_text_digest(source, destination=None):
-    decoder = codecs.getincrementaldecoder("utf-8")()
+def content_digest(source, destination=None, *, binary=False):
+    decoder = None if binary else codecs.getincrementaldecoder("utf-8")()
     digest = hashlib.sha256()
     try:
         while chunk := source.read(256 * 1024):
-            if "\0" in decoder.decode(chunk):
+            if decoder is not None and "\0" in decoder.decode(chunk):
                 raise UnicodeError
             digest.update(chunk)
             if destination is not None:
                 destination.write(chunk)
-        decoder.decode(b"", final=True)
+        if decoder is not None:
+            decoder.decode(b"", final=True)
     except UnicodeError as error:
         raise WorkspaceProblem("not_text", "This file cannot be edited as UTF-8 text.", 422) from error
     return digest.hexdigest()
 
 
 class Workspace:
-    def __init__(self, root):
+    def __init__(self, root, *, explorer=False):
         self.root = root
         self.max_bytes = settings.WORKSPACE_MAX_FILE_BYTES
+        self.explorer = explorer
+
+    def _components(self, relative, *, allow_root=False):
+        return components(relative, allow_root=allow_root, explorer=self.explorer)
+
+    def _valid_name(self, name):
+        return valid_path_name(name) if self.explorer else valid_name(name)
 
     def existing(self, relative, *, allow_root=False):
         current = self.root
         kind = "folder"
-        for name in components(relative, allow_root=allow_root):
+        for name in self._components(relative, allow_root=allow_root):
             if kind != "folder":
                 raise WorkspaceProblem("not_a_folder", "Choose a folder in this workspace.")
             current /= name
@@ -213,16 +231,16 @@ class Workspace:
             if kind is None:
                 raise WorkspaceProblem("unsafe_path", "The workspace path is unavailable.", 409)
             current = require_containment(current, self.root)
-            components(current.relative_to(self.root).as_posix())
+            self._components(current.relative_to(self.root).as_posix())
         return current, kind
 
     def destination(self, relative):
-        *parents, name = components(relative)
+        *parents, name = self._components(relative)
         directory, kind = self.existing("/".join(parents), allow_root=True)
         if kind != "folder":
             raise WorkspaceProblem("not_a_folder", "Choose a folder in this workspace.")
         candidate = directory / name
-        components(candidate.relative_to(self.root).as_posix())
+        self._components(candidate.relative_to(self.root).as_posix())
         return candidate
 
     def entries(self, folder):
@@ -231,14 +249,14 @@ class Workspace:
             raise WorkspaceProblem("not_a_folder", "Choose a folder in this workspace.")
         with os.scandir(directory) as children:
             for child in children:
-                if not valid_name(child.name):
+                if not self._valid_name(child.name):
                     continue
                 relative = (directory / child.name).relative_to(self.root).as_posix()
-                if len(relative) > MAX_PATH or relative.count("/") >= MAX_DEPTH:
+                if not self.explorer and (len(relative) > MAX_PATH or relative.count("/") >= MAX_DEPTH):
                     continue
                 try:
                     # Windows DirEntry.stat() doesn't supply the file's link count.
-                    kind = entry_kind(os.lstat(child.path))
+                    kind = entry_kind(os.lstat(child.path), include_special=self.explorer)
                 except FileNotFoundError:
                     continue
                 if kind:
@@ -248,7 +266,8 @@ class Workspace:
         entries = self.entries(folder)
         if cursor:
             kind, separator, name = cursor.partition(":")
-            if not separator or kind not in {"folder", "file"} or not valid_name(name):
+            kinds = {"folder", "file", "link", "special"} if self.explorer else {"folder", "file"}
+            if not separator or kind not in kinds or not self._valid_name(name):
                 raise WorkspaceProblem("invalid_cursor", "Use the next page link for this folder.")
             after = folder_order({"kind": kind, "name": name})
             entries = (entry for entry in entries if folder_order(entry) > after)
@@ -346,10 +365,10 @@ class Workspace:
             "content": contents, "revision": hashlib.sha256(data).hexdigest(),
         }
 
-    def open_text(self, relative):
+    def open_for_edit(self, relative, *, binary=False):
         path, stream = self.open_file(relative)
         try:
-            revision = validated_text_digest(stream)
+            revision = content_digest(stream, binary=binary)
             stream.seek(0)
         except BaseException:
             stream.close()
@@ -393,7 +412,7 @@ class Workspace:
                     staged.unlink(missing_ok=True)
         return {"path": path.relative_to(self.root).as_posix(), "revision": hashlib.sha256(data).hexdigest()}
 
-    def save_uploaded_text(self, relative, upload, revision):
+    def save_uploaded_file(self, relative, upload, revision, *, binary=False):
         path, current = self.open_file(relative)
         with current:
             before = os.fstat(current.fileno())
@@ -406,7 +425,7 @@ class Workspace:
             with NamedTemporaryFile(prefix=".eqa-save-", dir=path.parent, delete=False) as stream:
                 staged = Path(stream.name)
                 upload.file.seek(0)
-                newer = validated_text_digest(upload.file, stream)
+                newer = content_digest(upload.file, stream, binary=binary)
             if newer != revision:
                 latest = path.lstat()
                 if (

@@ -1,5 +1,47 @@
 import { createWorkspaceEditor } from "./workspace-editor.js";
 
+const hexPairs = Array.from({length: 256}, (_, value) => value.toString(16).padStart(2, "0"));
+
+function decodeEditorBytes(bytes) {
+    let encoding;
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) encoding = "utf-16le";
+    if (bytes[0] === 0xfe && bytes[1] === 0xff) encoding = "utf-16be";
+    try {
+        const content = new TextDecoder(encoding || "utf-8", {fatal: true, ignoreBOM: !encoding}).decode(bytes);
+        if (!/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/.test(content)) return {content, encoding};
+    } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+    }
+
+    const lines = [];
+    for (let offset = 0; offset < bytes.length; offset += 16) {
+        lines.push(Array.from(bytes.subarray(offset, offset + 16), (byte) => hexPairs[byte]).join(" "));
+    }
+    return {content: lines.join("\n"), encoding: "hex"};
+}
+
+function encodeEditorBytes(content, encoding) {
+    if (encoding === "hex") {
+        const digits = content.replace(/\s/g, "");
+        if (digits.length % 2 || /[^\da-f]/i.test(digits)) {
+            throw new Error("Enter two hexadecimal digits per byte. Spaces and line breaks are allowed.");
+        }
+        const bytes = new Uint8Array(digits.length / 2);
+        for (let index = 0; index < bytes.length; index++) {
+            bytes[index] = Number.parseInt(digits.slice(index * 2, index * 2 + 2), 16);
+        }
+        return bytes;
+    }
+
+    const littleEndian = encoding === "utf-16le";
+    const bytes = new DataView(new ArrayBuffer((content.length + 1) * 2));
+    bytes.setUint16(0, 0xfeff, littleEndian);
+    for (let index = 0; index < content.length; index++) {
+        bytes.setUint16((index + 1) * 2, content.charCodeAt(index), littleEndian);
+    }
+    return bytes;
+}
+
 (() => {
     "use strict";
 
@@ -11,6 +53,7 @@ import { createWorkspaceEditor } from "./workspace-editor.js";
     const feedback = find("[data-file-feedback]");
     const selection = find("[data-file-selection]");
     const selectedLabel = find("[data-file-selected-label]");
+    const selectedActions = selection.querySelectorAll("button[data-file-action]");
     const download = find("[data-file-selected-download]");
     const searchForm = find("[data-file-search-form]");
     const searchInput = searchForm.elements.query;
@@ -32,6 +75,7 @@ import { createWorkspaceEditor } from "./workspace-editor.js";
 
     const folders = new Map();
     const expanded = new Set([""]);
+    const specialLabels = {link: "Link", special: "Special entry"};
     let results = null;
     let selected = null;
     let pendingAction = null;
@@ -50,8 +94,8 @@ import { createWorkspaceEditor } from "./workspace-editor.js";
         return url;
     }
 
-    async function request(endpoint, {query, method = "GET", data, raw = false} = {}) {
-        const headers = {"Accept": raw ? "text/plain, application/json" : "application/json"};
+    async function request(endpoint, {query, method = "GET", data, binary = false} = {}) {
+        const headers = {"Accept": binary ? "application/octet-stream, application/json" : "application/json"};
         const multipart = data instanceof FormData;
         if (data !== undefined) {
             if (!multipart) headers["Content-Type"] = "application/json";
@@ -62,11 +106,11 @@ import { createWorkspaceEditor } from "./workspace-editor.js";
             body: data === undefined || multipart ? data : JSON.stringify(data),
         });
         if (response.status === 204) return null;
-        if (raw && response.ok) {
-            const decoder = new TextDecoder("utf-8", {ignoreBOM: true});
+        if (binary && response.ok) {
+            const bytes = new Uint8Array(await response.arrayBuffer());
             return {
                 path: query.path, revision: response.headers.get("X-Workspace-Revision"),
-                content: decoder.decode(await response.arrayBuffer()),
+                ...decodeEditorBytes(bytes),
             };
         }
         const result = await response.json().catch(() => null);
@@ -82,17 +126,15 @@ import { createWorkspaceEditor } from "./workspace-editor.js";
     }
 
     async function readEditorFile(path) {
-        try {
-            return await request(urls.content, {query: {path}});
-        } catch (error) {
-            if (error.code !== "file_too_large") throw error;
-            return request(urls.content, {query: {path, raw: true}, raw: true});
-        }
+        return request(urls.content, {query: {path, binary: true}, binary: true});
     }
 
     async function writeEditorFile(data) {
-        const file = new Blob([data.content], {type: "text/plain; charset=utf-8"});
-        if (file.size <= 256 * 1024) {
+        const binary = Boolean(data.encoding);
+        const file = binary
+            ? new Blob([encodeEditorBytes(data.content, data.encoding)], {type: "application/octet-stream"})
+            : new Blob([data.content], {type: "text/plain; charset=utf-8"});
+        if (!binary && file.size <= 256 * 1024) {
             try {
                 return await request(urls.content, {method: "PUT", data});
             } catch (error) {
@@ -102,7 +144,8 @@ import { createWorkspaceEditor } from "./workspace-editor.js";
         const upload = new FormData();
         upload.append("path", data.path);
         upload.append("revision", data.revision);
-        upload.append("file", file, "content.txt");
+        upload.append("file", file, "content");
+        if (binary) upload.append("binary", "true");
         return request(urls.content, {method: "PUT", data: upload});
     }
 
@@ -118,6 +161,9 @@ import { createWorkspaceEditor } from "./workspace-editor.js";
         selection.hidden = !selected;
         if (!selected) return;
         selectedLabel.textContent = selected.path;
+        for (const button of selectedActions) {
+            button.disabled = Boolean(specialLabels[selected.kind]);
+        }
         download.hidden = selected.kind !== "file";
         if (!download.hidden) download.href = urlFor(urls.download, {path: selected.path});
     }
@@ -137,7 +183,9 @@ import { createWorkspaceEditor } from "./workspace-editor.js";
             icon.setAttribute("aria-hidden", "true");
             icon.className = "ide-file-kind";
             icon.textContent = entry.kind === "folder" ? (expanded.has(entry.path) ? "▾" : "▸") : "·";
-            name.textContent = showPaths ? entry.path : entry.name;
+            const label = showPaths ? entry.path : entry.name;
+            const specialLabel = specialLabels[entry.kind];
+            name.textContent = specialLabel ? `${label} (${specialLabel})` : label;
             if (entry.kind === "folder" && !showPaths) {
                 button.setAttribute("aria-expanded", String(expanded.has(entry.path)));
             }
@@ -271,9 +319,10 @@ import { createWorkspaceEditor } from "./workspace-editor.js";
     async function selectEntry(entry) {
         if (treeBusy) return;
         selected = entry;
-        if (entry.kind === "file") {
+        if (entry.kind !== "folder") {
             renderTree(entry.path);
-            await code.open(entry.path);
+            if (entry.kind === "file") await code.open(entry.path);
+            else feedback.textContent = `${specialLabels[entry.kind]} shown by name.`;
             return;
         }
         if (results) {
@@ -327,7 +376,7 @@ import { createWorkspaceEditor } from "./workspace-editor.js";
     function showDialog(action) {
         if (treeBusy || code.isBusy() || dialog.open) return;
         const creating = action === "new-file" || action === "new-folder";
-        if (!creating && !selected) return;
+        if (!creating && (!selected || specialLabels[selected.kind])) return;
         const options = dialogOptions(action);
         pendingAction = {action, options, entry: selected};
         find("[data-file-dialog-title]").textContent = options.title;

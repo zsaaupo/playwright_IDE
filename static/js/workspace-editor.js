@@ -20,6 +20,11 @@ globalThis.MonacoEnvironment = {
 };
 
 const languageServices = [typescriptDefaults, javascriptDefaults];
+const formatLabels = {
+    hex: "Hex editor. Enter two hexadecimal digits per byte.",
+    "utf-16le": "UTF-16 LE",
+    "utf-16be": "UTF-16 BE",
+};
 for (const service of languageServices) {
     service.setCompilerOptions({
         allowJs: true,
@@ -42,7 +47,8 @@ function uriFor(path) {
     return monaco.Uri.from({scheme: "file", path: `/workspace/${path}`});
 }
 
-function languageFor(path) {
+function languageFor(path, encoding) {
+    if (encoding === "hex") return "plaintext";
     const extension = path.split(".").pop().toLowerCase();
     if (["ts", "tsx", "mts", "cts"].includes(extension)) return "typescript";
     if (["js", "jsx", "mjs", "cjs"].includes(extension)) return "javascript";
@@ -58,7 +64,7 @@ function modelText(model) {
 function dirty(document) {
     return document.savedVersion !== null
         ? document.model.getAlternativeVersionId() !== document.savedVersion
-        : modelText(document.model) !== document.baseline;
+        : modelText(document.model) !== document.baseline || document.encoding !== document.baselineEncoding;
 }
 
 function inside(path, ancestor) {
@@ -156,7 +162,7 @@ export function createWorkspaceEditor(root, {read, write, loadContext, report}) 
         title.title = active?.path || "";
         saveButton.disabled = !active || active.saving || Boolean(review) || !dirty(active);
         compareButton.disabled = !active || active.saving || active.comparing || Boolean(review);
-        feedback.textContent = active?.notice || "";
+        feedback.textContent = [formatLabels[active?.encoding], active?.notice].filter(Boolean).join(" ");
         host.hidden = Boolean(review);
         reviewArea.hidden = !review;
         for (const item of documents) {
@@ -183,6 +189,11 @@ export function createWorkspaceEditor(root, {read, write, loadContext, report}) 
         review = null;
     }
 
+    function updateWrap(item) {
+        const wrap = item.encoding !== "hex" && ["markdown", "plaintext"].includes(item.model.getLanguageId());
+        editor.updateOptions({wordWrap: wrap ? "on" : "off"});
+    }
+
     function activate(item, focus = false) {
         if (active !== item) {
             if (active && editor) active.viewState = editor.saveViewState();
@@ -190,10 +201,7 @@ export function createWorkspaceEditor(root, {read, write, loadContext, report}) 
             active = item;
             if (item || editor) getEditor().setModel(item?.model || null);
             if (item?.viewState) editor.restoreViewState(item.viewState);
-            if (item) {
-                const wrap = ["markdown", "plaintext"].includes(item.model.getLanguageId());
-                editor.updateOptions({wordWrap: wrap ? "on" : "off"});
-            }
+            if (item) updateWrap(item);
         }
         render();
         if (item && focus) {
@@ -213,12 +221,21 @@ export function createWorkspaceEditor(root, {read, write, loadContext, report}) 
 
     function bindModel(item, content) {
         const originalPath = uriFor(item.path);
-        item.model = monaco.editor.createModel(content, languageFor(item.path), originalPath);
+        item.model = monaco.editor.createModel(content, languageFor(item.path, item.encoding), originalPath);
         item.model.onDidChangeContent(render);
     }
 
+    function applySavedContent(item, file) {
+        if (item.encoding !== file.encoding) {
+            item.encoding = file.encoding;
+            monaco.editor.setModelLanguage(item.model, languageFor(item.path, item.encoding));
+            if (item === active) updateWrap(item);
+        }
+        item.model.setValue(file.content);
+    }
+
     function createTab(file) {
-        const item = {path: file.path, revision: file.revision, notice: "", viewState: null};
+        const item = {path: file.path, revision: file.revision, encoding: file.encoding, notice: "", viewState: null};
         item.element = document.createElement("div");
         item.element.className = "ide-editor-tab";
         item.element.setAttribute("role", "presentation");
@@ -247,6 +264,7 @@ export function createWorkspaceEditor(root, {read, write, loadContext, report}) 
         labelTab(item);
         bindModel(item, file.content);
         item.baseline = modelText(item.model);
+        item.baselineEncoding = item.encoding;
         item.savedVersion = item.model.getAlternativeVersionId();
         documents.push(item);
         tabList.append(item.element);
@@ -308,7 +326,7 @@ export function createWorkspaceEditor(root, {read, write, loadContext, report}) 
         if (!Array.isArray(previous?.paths)) return;
         restoring = true;
         try {
-            const paths = previous.paths.filter((path) => typeof path === "string" && path.length <= 512).slice(-24);
+            const paths = previous.paths.filter((path) => typeof path === "string").slice(-24);
             for (const path of paths) {
                 const item = await load(path).catch(() => null);
                 if (!active && item && path === previous.active) activate(item);
@@ -329,7 +347,7 @@ export function createWorkspaceEditor(root, {read, write, loadContext, report}) 
                 renderSideBySide: true, renderOverviewRuler: false, minimap: {enabled: false},
             });
         }
-        const original = monaco.editor.createModel(latest.content, item.model.getLanguageId());
+        const original = monaco.editor.createModel(latest.content, languageFor(item.path, latest.encoding));
         review = {document: item, latest, original};
         reviewTitle.textContent = conflict ? "Latest saved file and your draft" : "Saved file and your draft";
         diff.setModel({original, modified: item.model});
@@ -346,9 +364,10 @@ export function createWorkspaceEditor(root, {read, write, loadContext, report}) 
                 item.notice = "The saved file changed. Use Compare to review it.";
                 return;
             }
-            if (latest.content === modelText(item.model)) {
+            if (latest.content === modelText(item.model) && latest.encoding === item.encoding) {
                 item.revision = latest.revision;
                 item.baseline = latest.content;
+                item.baselineEncoding = latest.encoding;
                 item.savedVersion = item.model.getAlternativeVersionId();
                 item.notice = "The editor matches the saved file.";
             } else {
@@ -368,10 +387,12 @@ export function createWorkspaceEditor(root, {read, write, loadContext, report}) 
         const {document: item, latest, original} = review;
         const baseline = modelText(original);
         closeReview();
-        if (useLatest) item.model.setValue(latest.content);
+        if (useLatest) applySavedContent(item, latest);
         item.baseline = baseline;
+        item.baselineEncoding = latest.encoding;
         item.revision = latest.revision;
-        item.savedVersion = modelText(item.model) === baseline ? item.model.getAlternativeVersionId() : null;
+        item.savedVersion = modelText(item.model) === baseline && item.encoding === latest.encoding
+            ? item.model.getAlternativeVersionId() : null;
         item.notice = useLatest ? "Loaded the saved version." : "Kept your draft. Save to apply it.";
         render();
         editor.focus();
@@ -391,9 +412,12 @@ export function createWorkspaceEditor(root, {read, write, loadContext, report}) 
         item.notice = "Saving…";
         render();
         try {
-            const saved = await write({path: item.path, content, revision: item.revision});
+            const data = {path: item.path, content, revision: item.revision};
+            if (item.encoding) data.encoding = item.encoding;
+            const saved = await write(data);
             item.revision = saved.revision;
             item.baseline = content;
+            item.baselineEncoding = item.encoding;
             item.savedVersion = version;
             item.notice = "Saved.";
             refreshContext();
@@ -449,8 +473,9 @@ export function createWorkspaceEditor(root, {read, write, loadContext, report}) 
             if (item.saving || item.comparing || dirty(item) || review?.document === item) {
                 item.notice = "The assistant changed the saved file. Use Compare to review your draft.";
             } else if (latest.revision !== revision) {
-                item.model.setValue(latest.content);
-                item.baseline = latest.content;
+                applySavedContent(item, latest);
+                item.baseline = modelText(item.model);
+                item.baselineEncoding = latest.encoding;
                 item.revision = latest.revision;
                 item.savedVersion = item.model.getAlternativeVersionId();
                 item.notice = "Loaded the accepted assistant change.";

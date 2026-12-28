@@ -125,6 +125,7 @@ The file routes below are relative to `/api/projects/<id>/`. Use a signed-in ses
 When a folder response includes `next_cursor`, pass that value as the `cursor` query parameter with the same `path` to retrieve the next page.
 
 For large editor files, add `raw=true` to the content GET and read the revision from `X-Workspace-Revision`. Send large edits to the content PUT as multipart data with `path`, `revision`, and a UTF-8 `file` part.
+For byte-preserving edits, use `binary=true` on the content GET and include `binary=true` in the multipart PUT. In Explorer, UTF-8 text and UTF-16 text with a byte order mark open as text. Binary data opens as editable hexadecimal bytes.
 
 For manual acceptance, create a folder and a file, save the file, rename it, move it, find it by name, and download it. From two tabs, save different edits to the same file and confirm the second save reports a conflict and keeps its draft. Confirm a second account cannot list or download the first account's files.
 
@@ -154,9 +155,9 @@ From **Your projects**, choose **Open folder**. Select a folder from your comput
 
 Explorer, Monaco, and PowerShell share the imported workspace. The import preserves the project's package files, configuration, and test files. Use the project's own commands from PowerShell. Review the source and package scripts before running trusted code. If the site is already running, enter its URL in **Project settings** and set `EQA_BASE_URL` in the terminal as needed.
 
-Folder and ZIP imports use available disk space with no fixed byte-size cap. eQA validates paths and archive entries, including unusually high compression ratios. Each import can contain up to 4,000 files and directories. Folder imports skip common dependency, cache, and credential paths. Remove those entries and symlinks before creating a ZIP. Deleting the project removes its imported files.
+Folder and ZIP imports preserve files of any extension, including dependencies, caches, and dotenv files. Imports use available storage without preset file count, path length, directory depth, or compression ratio caps. ZIP archives must be readable and unencrypted. Paths must stay within the workspace and use names supported by its filesystem. Links, special entries, and conflicting paths are rejected. Deleting the project removes its imported files.
 
-API clients can POST a multipart `archive` with optional `name` and `target_url` fields to `/api/projects/import/`. To import a folder, supply repeated `folder` file parts and a `paths` JSON array of corresponding project-relative paths.
+API clients can POST a multipart `archive` with optional `name` and `target_url` fields to `/api/projects/import/`. To import a folder, supply repeated `folder` file parts and a JSON array of corresponding project-relative paths. Send the array as the `paths` form field or as a `path_manifest` file part for large imports.
 
 ### Run Playwright from the project terminal
 

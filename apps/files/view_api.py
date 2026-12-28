@@ -15,7 +15,7 @@ from rest_framework.views import APIView
 
 from apps.projects.services import owned_project
 
-from .storage import MAX_PATH, Workspace, WorkspaceProblem, provision_workspace
+from .storage import Workspace, WorkspaceProblem, provision_workspace
 
 
 class FileAPIError(APIException):
@@ -25,12 +25,12 @@ class FileAPIError(APIException):
 
 
 class EntryPath(serializers.Serializer):
-    path = serializers.CharField(max_length=MAX_PATH, trim_whitespace=False)
+    path = serializers.CharField(trim_whitespace=False)
 
 
 class FolderPath(EntryPath):
-    path = serializers.CharField(max_length=MAX_PATH, trim_whitespace=False, allow_blank=True, default="")
-    cursor = serializers.CharField(max_length=262, trim_whitespace=False, allow_blank=True, default="")
+    path = serializers.CharField(trim_whitespace=False, allow_blank=True, default="")
+    cursor = serializers.CharField(trim_whitespace=False, allow_blank=True, default="")
 
 
 class NewEntry(EntryPath):
@@ -38,11 +38,12 @@ class NewEntry(EntryPath):
 
 
 class MoveEntry(EntryPath):
-    destination = serializers.CharField(max_length=MAX_PATH, trim_whitespace=False)
+    destination = serializers.CharField(trim_whitespace=False)
 
 
 class ContentPath(EntryPath):
     raw = serializers.BooleanField(default=False)
+    binary = serializers.BooleanField(default=False)
 
 
 class EditRevision(EntryPath):
@@ -57,6 +58,7 @@ class EditFile(EditRevision):
 
 class UploadedEdit(EditRevision):
     file = serializers.FileField(allow_empty_file=True)
+    binary = serializers.BooleanField(default=False)
 
 
 class SearchQuery(serializers.Serializer):
@@ -70,12 +72,12 @@ def validated(serializer_class, data):
 
 
 @contextmanager
-def project_workspace(user, project_id):
+def project_workspace(user, project_id, *, explorer=True):
     with transaction.atomic():
         project = owned_project(user, project_id, lock=True)
         try:
             root = provision_workspace(project.owner_id, project.pk)
-            yield Workspace(root)
+            yield Workspace(root, explorer=explorer)
         except WorkspaceProblem as error:
             raise FileAPIError(error.code, str(error), error.status) from error
         except FileNotFoundError as error:
@@ -114,17 +116,18 @@ class FileListAPI(PrivateWorkspaceAPI):
 class FileContentAPI(PrivateWorkspaceAPI):
     def get(self, request, project_id):
         query = validated(ContentPath, request.query_params)
-        if query["raw"]:
-            return self.raw_response(request, project_id, query["path"])
+        if query["raw"] or query["binary"]:
+            return self.raw_response(request, project_id, query["path"], binary=query["binary"])
         with project_workspace(request.user, project_id) as workspace:
             return Response(workspace.read_text(query["path"]))
 
-    def raw_response(self, request, project_id, relative):
+    def raw_response(self, request, project_id, relative, *, binary=False):
         stream = None
         try:
             with project_workspace(request.user, project_id) as workspace:
-                path, stream, revision = workspace.open_text(relative)
-            response = file_response(request, stream, path.name, "text/plain; charset=utf-8")
+                path, stream, revision = workspace.open_for_edit(relative, binary=binary)
+            content_type = "application/octet-stream" if binary else "text/plain; charset=utf-8"
+            response = file_response(request, stream, path.name, content_type)
             response["X-Workspace-Revision"] = revision
             response["X-Content-Type-Options"] = "nosniff"
             return response
@@ -138,7 +141,9 @@ class FileContentAPI(PrivateWorkspaceAPI):
         data = validated(UploadedEdit if upload else EditFile, request.data)
         with project_workspace(request.user, project_id) as workspace:
             if upload:
-                return Response(workspace.save_uploaded_text(data["path"], data["file"], data["revision"]))
+                return Response(workspace.save_uploaded_file(
+                    data["path"], data["file"], data["revision"], binary=data["binary"],
+                ))
             return Response(workspace.save(data["path"], data["content"], data["revision"]))
 
 
@@ -151,7 +156,7 @@ class FileMoveAPI(PrivateWorkspaceAPI):
 
 class FileEditorContextAPI(PrivateWorkspaceAPI):
     def get(self, request, project_id):
-        with project_workspace(request.user, project_id) as workspace:
+        with project_workspace(request.user, project_id, explorer=False) as workspace:
             return Response(workspace.editor_context())
 
 

@@ -13,7 +13,6 @@
     {% csrf_token %}
     <p class="project-description">Import a folder or ZIP into a private workspace shared by Explorer, Monaco, and PowerShell.</p>
     {% include "components/form_fields.html" %}
-    <p class="project-description" role="status" data-import-status></p>
     <div class="project-form-actions">
         <button type="submit" class="primary-button">Import and open</button>
         <a href="{% url 'projects:dashboard' %}">Cancel</a>
