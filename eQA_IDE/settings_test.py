@@ -28,6 +28,7 @@ else:
     }
 
 DATABASES = {"default": database}
+TERMINAL_BACKEND = "native"
 MAILERS = {"default": {"BACKEND": "django.core.mail.backends.locmem.EmailBackend"}}
 CACHES = {
     "default": {

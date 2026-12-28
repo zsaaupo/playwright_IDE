@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
@@ -7,7 +8,7 @@ from django.views import View
 from django.views.decorators.cache import never_cache
 from django.views.generic import TemplateView
 
-from apps.terminal.access import local_http_request, native_terminal_allowed
+from apps.terminal.access import local_http_request, terminal_allowed
 
 from . import services
 from .forms import ProjectForm, ProjectSettingsForm, ProjectUpdateForm
@@ -40,7 +41,8 @@ class ProjectWorkspace(ProjectDetail):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["local_terminal"] = native_terminal_allowed(self.request.user) and local_http_request(self.request)
+        context["local_terminal"] = local_http_request(self.request) and terminal_allowed(self.request.user)
+        context["terminal_backend"] = settings.TERMINAL_BACKEND
         return context
 
 

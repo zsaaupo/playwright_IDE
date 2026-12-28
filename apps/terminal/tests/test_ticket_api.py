@@ -14,7 +14,10 @@ from apps.terminal.access import claim_ticket
 from .test_access import ORIGIN
 
 
-@override_settings(DEBUG=True, TERMINAL_ENABLED=True, TERMINAL_ORIGIN=ORIGIN, ALLOWED_HOSTS=["127.0.0.1"])
+@override_settings(
+    DEBUG=True, TERMINAL_ENABLED=True, TERMINAL_ORIGIN=ORIGIN, ALLOWED_HOSTS=["127.0.0.1"],
+    AI_ENCRYPTION_KEY="", TERMINAL_OWNER_ID="",
+)
 class TerminalTicketAPITests(APITestCase):
     @classmethod
     def setUpTestData(cls):

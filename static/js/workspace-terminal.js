@@ -198,7 +198,10 @@ function bindTerminal(panel) {
             }
         }
         const newlyCreated = creating && firstNew;
-        if (newlyCreated) creating = false;
+        if (newlyCreated) {
+            creating = false;
+            setStatus("Connected");
+        }
         select(newlyCreated || active, Boolean(newlyCreated));
     }
 
@@ -311,6 +314,7 @@ function bindTerminal(panel) {
             const record = records.get(active);
             if (action === "create") {
                 creating = send({action, cols: record?.cols || 80, rows: record?.rows || 24});
+                if (creating && panel.dataset.terminalBackend === "podman") setStatus("Starting isolated terminal…");
                 updateControls();
             } else if (!record) {
                 return;

@@ -58,8 +58,10 @@ ASGI_APPLICATION = "eQA_IDE.asgi.application"
 WSGI_APPLICATION = "eQA_IDE.wsgi.application"
 CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 TERMINAL_ENABLED = env_flag("TERMINAL_ENABLED")
+TERMINAL_BACKEND = os.getenv("EQA_TERMINAL_BACKEND", "native").strip().lower()
 TERMINAL_OWNER_ID = os.getenv("EQA_TERMINAL_OWNER_ID", "").strip()
 TERMINAL_ORIGIN = os.getenv("TERMINAL_ORIGIN", "http://127.0.0.1:8000")
+TERMINAL_PODMAN_MACHINE = os.getenv("EQA_TERMINAL_PODMAN_MACHINE", "podman-machine-default").strip()
 
 TEMPLATES = [
     {

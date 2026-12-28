@@ -165,6 +165,11 @@ async def stream_http(provider, model, instructions, context, credential):
                     if response.status_code in (401, 403):
                         raise ProviderProblem("Access denied. Check your credential and model permissions in AI setup.")
                     if response.status_code == 429:
+                        if provider == "gemini":
+                            raise ProviderProblem(
+                                f"Gemini {model} returned HTTP 429. Check this model's quota in Google AI Studio, "
+                                "wait for the limit to reset, or select another available model."
+                            )
                         raise ProviderProblem("Provider rate limit or quota reached. Check your plan or try later.")
                     if provider == "gemini" and response.status_code in (502, 503, 504):
                         raise TemporaryProblem(

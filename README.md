@@ -1,6 +1,6 @@
 # eQA
 
-eQA is a Windows-first web IDE for Playwright automation with private project storage, Monaco, an integrated PowerShell terminal, and an optional project coding agent.
+eQA is a Windows-first web IDE for Playwright automation with private project storage, Monaco, an integrated project terminal, and an optional project coding agent.
 
 ## Local setup
 
@@ -139,13 +139,29 @@ Use **Save**, **Ctrl+S**, or **Cmd+S** to save the active tab. Unsaved tabs show
 
 For manual acceptance, open a TypeScript test and a page object, change both, and save one. Verify the other tab remains marked unsaved. Check completion on a Playwright fixture, inline diagnostics on an invalid import, find and replace, undo and redo, tab restore after reload, and both comparison choices after a conflicting save.
 
-### Local PowerShell terminal
+### Project terminals
 
-The native terminal is an opt-in feature for a trusted local Windows installation. When an AI encryption key is configured, set `EQA_TERMINAL_OWNER_ID` to the trusted host operator's numeric account ID from `/api/auth/me/`. Leaving it blank disables the native terminal in that configuration. PowerShell runs with the Windows permissions of the Daphne process, which can read server secrets. Run Daphne as a standard, non-elevated Windows process on loopback. Never give other accounts an unrestricted server shell.
+Local PowerShell is the development default. Set `DEBUG=True` and `TERMINAL_ENABLED=True`, use the exact configured loopback origin, and run the eQA server from a standard, non-elevated Windows account. Native PowerShell uses the Windows permissions of the eQA process.
 
-In the local `.env`, set `DEBUG=True` and `TERMINAL_ENABLED=True`. Set `TERMINAL_ORIGIN` to the exact local origin. The default origin is `http://127.0.0.1:8000`. Install the Windows requirements, run `npm run build`, restart with `python manage.py runserver 127.0.0.1:8000`, and sign in from that origin.
+When an AI encryption key is configured, sign in to Django admin as a superuser, open an active verified user, and save the **Trusted terminal operator** checkbox under **Terminal**. Only one account holds the role at a time. Selecting a different account transfers the role. Clear the checkbox to revoke it. Existing terminal connections recheck the grant periodically. The selection is stored in private application storage and overrides the optional legacy `EQA_TERMINAL_OWNER_ID` once saved.
 
-Open a project and choose **New terminal** in the Terminal panel. Tabs can be renamed, resized, cleared, interrupted, or closed. Reloading the page reconnects to active terminals while the server is running. Sessions close after five minutes without a connected tab or thirty minutes without input or output. Signing out closes that login's terminals. Production settings disable native PowerShell.
+#### Optional Podman terminal
+
+The Podman backend gives every active, verified account a Bash terminal for its own projects when eQA is running locally. **New terminal** starts the configured rootless Podman machine if needed and creates a separate container for the tab. The WebSocket and ticket stay scoped to the project and the current login. The terminal requires a standard, non-elevated Windows server process and the configured loopback origin. The production settings disable the development terminal.
+
+Install Podman and its Windows machine prerequisites once, then initialize the default rootless machine and build the terminal image from the platform repository. If the machine already exists, skip `machine init`. If it is already running, skip `machine start`. Building the image requires internet access and installs the pinned Playwright package, Chromium and its OS dependencies.
+
+```powershell
+podman machine init podman-machine-default
+podman machine start podman-machine-default
+podman --connection podman-machine-default build -t localhost/eqa-terminal:1.66.1 -f scripts/terminal.Containerfile scripts
+```
+
+In the local `.env`, set `DEBUG=True`, `TERMINAL_ENABLED=True`, and `EQA_TERMINAL_BACKEND=podman`. `EQA_TERMINAL_PODMAN_MACHINE` defaults to `podman-machine-default`. `TERMINAL_ORIGIN` defaults to `http://127.0.0.1:8000`. Install the Windows requirements, run `npm run build`, restart with `python manage.py runserver 127.0.0.1:8000`, and sign in from that origin.
+
+Save or apply the specs in Explorer before choosing **New terminal**. Each tab gets a writable, disposable snapshot of the saved project, up to 64 MiB and 4,096 entries. The snapshot excludes hidden files, dependency directories, common output folders, and links. Open a fresh tab to pick up later Explorer changes. Files and reports written in the shell live in that tab's container. The sample employee form and similar self-contained projects can start their app and browser inside the same container using `npm run qa`. The image supplies Playwright and Chromium. Internet access, hosted targets, and dependency downloads from within the terminal are unavailable by design.
+
+Tabs can be renamed, resized, cleared, interrupted, or closed. Reloading the page reconnects to active terminals while the server is running. Sessions close after five minutes without a connected tab or thirty minutes without input or output. Signing out closes that login's terminals. Each container also has a one-hour lifetime. The shared Podman machine stays running for later tabs.
 
 For manual acceptance, check the starting directory with `Get-Location`, make two tabs, rename one, and resize the panel. Run `Start-Sleep 30` and use **Interrupt**, then verify the same prompt accepts another command. Reload and confirm both tabs reconnect. Confirm a different account cannot obtain a terminal ticket when the operator restriction is active.
 
@@ -233,6 +249,14 @@ For GitHub, the Microsoft Copilot SDK uses a fresh runtime with no workspace too
 - Workspace actions appear as the agent works. Select a saved change to compare its before and after content. The agent saves its edits when the reply finishes. Changes to existing files require matching saved revisions. If a file changed on disk, the edit stays available for review. Monaco keeps unsaved drafts and offers its existing Compare action.
 - Sessions and change history use private project storage. Provider credentials are encrypted separately in PostgreSQL. The agent has file tools. Run tests and commands from the project terminal.
 
+#### Generate Playwright QA tests
+
+Describe the workflows you want to cover, then select **Generate QA tests**. The agent reads relevant saved files and can propose Playwright specs under the existing `tests/` folder. For a hosted target, the agent receives the site's origin. Supply approved UI evidence or requirements for behavior that cannot be verified from saved files. The coverage summary records proposed work, existing specs cited by the agent, and gaps.
+
+Open a draft to compare its contents and choose **Apply change** or **Reject**. Only Apply writes the proposed files. If saved evidence or the destination changes, generate a new draft. Generated specs show **Not run**. To execute a reviewed suite, open the trusted sample's terminal in its intended isolated environment and run `npm.cmd run qa` if the project provides that script. Execution does not require a provider connection.
+
+If generation reports a missing `tests/` folder, create it in Explorer and retry. Imported projects keep their existing scripts, so inspect `package.json` for the correct Playwright command. If a stream disconnects, reopen the session and check for a saved draft before sending the prompt again. The local terminal by itself provides no isolation for untrusted code.
+
 ## Automated tests
 
 From the project root with `venv` activated, run the suite with PostgreSQL available on `PATH`.
@@ -240,6 +264,13 @@ From the project root with `venv` activated, run the suite with PostgreSQL avail
 ```powershell
 python manage.py test
 npm run test:ui
+```
+
+For a focused check of the assistant, run these commands manually from the platform repository with isolated PostgreSQL test settings. The suite uses a simulated provider and temporary workspace storage.
+
+```powershell
+.\venv\Scripts\python.exe manage.py test apps.agents.tests --settings=eQA_IDE.settings_test
+node --test tests/ui/workspace-assistant.test.mjs
 ```
 
 Django applies the checked-in migrations in a new test schema inside the configured PostgreSQL database. The role needs permission to create schemas there. Each serial run uses its own schema and drops it at teardown. Test email stays in memory.

@@ -5,7 +5,9 @@ from time import monotonic
 from uuid import uuid4
 
 from channels.layers import get_channel_layer
+from django.conf import settings
 
+from .podman import PodmanTerminal, PodmanUnavailable
 from .windows import WindowsTerminal
 
 logger = logging.getLogger(__name__)
@@ -21,6 +23,21 @@ PENDING_STARTS = 0
 
 class TerminalUnavailable(Exception):
     pass
+
+
+async def close_abandoned_start(opening):
+    global PENDING_STARTS
+    try:
+        shell = await opening
+    except (Exception, asyncio.CancelledError):
+        return
+    else:
+        try:
+            await asyncio.to_thread(shell.close)
+        except Exception:
+            logger.warning("Abandoned terminal cleanup failed")
+    finally:
+        PENDING_STARTS -= 1
 
 
 class TerminalSession:
@@ -148,15 +165,30 @@ class TerminalHub:
             total = PENDING_STARTS + sum(len(hub.sessions) for hub in HUBS.values())
             if len(self.sessions) >= MAX_TABS or total >= MAX_PROCESSES:
                 raise TerminalUnavailable("Close a terminal tab before creating another one.")
+            if settings.TERMINAL_BACKEND == "podman":
+                backend, name = PodmanTerminal, "Bash"
+            elif settings.TERMINAL_BACKEND == "native":
+                backend, name = WindowsTerminal, "PowerShell"
+            else:
+                raise TerminalUnavailable("The configured terminal backend is unavailable.")
             PENDING_STARTS += 1
+            opening = asyncio.create_task(asyncio.to_thread(backend, cwd, cols, rows))
+            abandoned = False
             try:
-                native = await asyncio.to_thread(WindowsTerminal, cwd, cols, rows)
+                native = await asyncio.shield(opening)
+            except asyncio.CancelledError:
+                abandoned = True
+                asyncio.create_task(close_abandoned_start(opening))
+                raise
+            except PodmanUnavailable as error:
+                raise TerminalUnavailable(str(error)) from error
             except Exception as error:
-                logger.warning("PowerShell failed to start (%s)", type(error).__name__)
-                raise TerminalUnavailable("PowerShell could not start. Check the local terminal configuration.") from error
+                logger.warning("%s terminal failed to start (%s)", name, type(error).__name__)
+                raise TerminalUnavailable(f"{name} could not start. Check the local terminal configuration.") from error
             finally:
-                PENDING_STARTS -= 1
-            session = TerminalSession(self, f"PowerShell {self.next_number}", native, cols, rows)
+                if not abandoned:
+                    PENDING_STARTS -= 1
+            session = TerminalSession(self, f"{name} {self.next_number}", native, cols, rows)
             self.next_number += 1
             self.sessions[session.id] = session
             await self.send_sessions()

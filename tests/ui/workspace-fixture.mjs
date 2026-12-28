@@ -4,6 +4,7 @@ import { build } from "esbuild";
 import { JSDOM } from "jsdom";
 
 const template = readFileSync(new URL("../../templates/projects/workspace.html", import.meta.url), "utf8");
+const assistantTemplate = readFileSync(new URL("../../templates/projects/assistant.html", import.meta.url), "utf8");
 const fileRoutes = {
     entries: "/api/projects/sample/files/",
     content: "/api/projects/sample/files/content/",
@@ -12,9 +13,12 @@ const fileRoutes = {
     search: "/api/projects/sample/files/search/",
     download: "/api/projects/sample/files/download/",
 };
-const markup = template.split("{% block content %}")[1].split("{% endblock %}")[0]
+function renderWorkspace(assistant) {
+    return template.split("{% block content %}")[1].split("{% endblock %}")[0]
+    .replace('{% include "projects/assistant.html" %}', assistant ? assistantTemplate : "")
     .replace(/\{%\s*url\s+'([^']+)'[^%]*%\}/g, (_, name) => (
         name === "projects_api:terminal-ticket" ? "/api/projects/sample/terminal-ticket/" :
+            name === "projects_api:assistant:conversations" ? "/api/projects/sample/assistant/" :
             name.startsWith("projects_api:workspace_files:") ? fileRoutes[name.split(":").at(-1)] : "/test-route/"
     ))
     .replaceAll("{% csrf_token %}", '<input type="hidden" name="csrfmiddlewaretoken" value="fixture-csrf">')
@@ -22,8 +26,10 @@ const markup = template.split("{% block content %}")[1].split("{% endblock %}")[
     .replace(/\{\{\s*user\.pk\s*\}\}/g, "7")
     .replace(/\{\{\s*project\.id\s*\}\}/g, "sample")
     .replace(/\{\{[^}]+\}\}/g, "Sample");
+}
 
-export function workspace(t, {mobile = false, timers = false} = {}) {
+export function workspace(t, {mobile = false, timers = false, assistant = false} = {}) {
+    const markup = renderWorkspace(assistant);
     const dom = new JSDOM(`<!doctype html><html data-theme="system"><body>${markup}</body></html>`, {
         url: "https://eqa.test/projects/sample/workspace/",
         runScripts: "outside-only",

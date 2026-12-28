@@ -5,11 +5,11 @@
 <link rel="stylesheet" href="{% static 'vendor/monaco/workspace-files.css' %}">
 <link rel="stylesheet" href="{% static 'css/workspace.css' %}">
 <script src="{% static 'js/workspace.js' %}" defer></script>
-<script src="{% static 'js/workspace-assistant.js' %}?v=3" defer></script>
+<script src="{% static 'js/workspace-assistant.js' %}?v=4" defer></script>
 <script type="module" src="{% static 'vendor/monaco/workspace-files.js' %}"></script>
 {% if local_terminal %}
 <link rel="stylesheet" href="{% static 'vendor/monaco/workspace-terminal.css' %}">
-<script type="module" src="{% static 'vendor/monaco/workspace-terminal.js' %}"></script>
+<script type="module" src="{% static 'vendor/monaco/workspace-terminal.js' %}?v=2"></script>
 {% endif %}
 {% endblock %}
 {% block body_class %}ide-page{% endblock %}
@@ -191,12 +191,12 @@
                 </div>
                 <div class="ide-tabpanel{% if local_terminal %} ide-terminal{% else %} ide-hint{% endif %}"
                      id="ide-tabpanel-terminal" role="tabpanel" aria-labelledby="ide-tab-terminal" tabindex="0"
-                     {% if local_terminal %} data-local-terminal
+                     {% if local_terminal %} data-local-terminal data-terminal-backend="{{ terminal_backend }}"
                      data-ticket-url="{% url 'projects_api:terminal-ticket' project.id %}"
                      data-socket-path="/ws/projects/{{ project.id }}/terminal/"{% endif %}>
                     {% if local_terminal %}
                         <div class="ide-terminal-bar">
-                            <span class="ide-terminal-host">Local PowerShell</span>
+                            <span class="ide-terminal-host">{% if terminal_backend == "podman" %}Podman · project snapshot{% else %}Local PowerShell{% endif %}</span>
                             <span class="ide-hint" role="status" data-terminal-status>Connecting…</span>
                             <div class="ide-file-controls">
                                 <button type="button" data-terminal-action="create" disabled>New terminal</button>
@@ -226,7 +226,7 @@
                             </form>
                         </dialog>
                     {% else %}
-                        Local PowerShell is unavailable for this account or connection.
+                        The terminal is unavailable for this account or connection.
                     {% endif %}
                 </div>
                 <div class="ide-tabpanel ide-hint" id="ide-tabpanel-output" role="tabpanel"

@@ -6,13 +6,13 @@ from rest_framework.views import APIView
 
 from apps.projects.services import owned_project
 
-from .access import issue_ticket, local_http_request, native_terminal_allowed
+from .access import issue_ticket, local_http_request, terminal_allowed
 
 
 @method_decorator(never_cache, name="dispatch")
 class LocalTerminalTicketAPI(APIView):
     def post(self, request, project_id):
-        if not native_terminal_allowed(request.user) or not local_http_request(request):
+        if not local_http_request(request) or not terminal_allowed(request.user):
             raise PermissionDenied("The local terminal is unavailable for this account or connection.")
         project = owned_project(request.user, project_id)
         return Response({"ticket": issue_ticket(request.user.pk, project.pk, request.session.session_key)})

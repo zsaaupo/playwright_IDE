@@ -23,9 +23,10 @@
                 <select name="model" aria-label="AI model" required disabled></select>
                 <button type="button" data-agent-stop disabled hidden>Stop</button>
                 <button type="submit" data-agent-send disabled>Send</button>
+                <button type="submit" data-agent-generate-qa disabled>Generate QA tests</button>
             </div>
         </form>
-        <p class="ide-hint">The selected provider receives your chat and the saved code the agent reads. The agent saves requested edits.</p>
+        <p class="ide-hint">The selected provider receives your message and the saved code the agent reads. Send saves requested edits. Generate QA tests creates drafts for review.</p>
     </div>
     <div class="ide-agent-footer">
         <p class="ide-hint ide-agent-status" role="status" data-agent-status>Loading sessions…</p>

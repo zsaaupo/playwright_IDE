@@ -50,7 +50,7 @@ class User(AbstractUser):
 
     def clean(self):
         super().clean()
-        self.email = self.objects.normalize_email(self.email)
+        self.email = UserManager.normalize_email(self.email)
 
 
 class OTPVerification(TimestampedModel):

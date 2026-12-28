@@ -749,8 +749,13 @@
     max-height: 9rem;
 }
 
+.ide-agent-compose-actions {
+    flex-wrap: wrap;
+}
+
 .ide-agent-compose-actions select {
-    flex: 1;
+    flex: 1 1 8rem;
+    min-width: 0;
 }
 
 .ide-agent-footer {

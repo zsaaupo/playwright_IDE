@@ -26,7 +26,10 @@ def fake_user(**changes):
     return SimpleNamespace(**(defaults | changes))
 
 
-@override_settings(DEBUG=True, TERMINAL_ENABLED=True, TERMINAL_ORIGIN=ORIGIN)
+@override_settings(
+    DEBUG=True, TERMINAL_ENABLED=True, TERMINAL_ORIGIN=ORIGIN,
+    AI_ENCRYPTION_KEY="", TERMINAL_OWNER_ID="",
+)
 class TerminalAccessTests(SimpleTestCase):
     def setUp(self):
         self.platform = SimpleNamespace(name="nt")
@@ -42,6 +45,14 @@ class TerminalAccessTests(SimpleTestCase):
         for account in (fake_user(), fake_user(pk=8, email="second@example.com")):
             with self.subTest(email=account.email):
                 self.assertTrue(native_terminal_allowed(account))
+
+    @override_settings(AI_ENCRYPTION_KEY="configured-for-test", TERMINAL_OWNER_ID="7")
+    def test_configured_ai_key_restricts_the_terminal_to_the_trusted_operator(self):
+        self.assertTrue(native_terminal_allowed(fake_user()))
+        self.assertFalse(native_terminal_allowed(fake_user(pk=8)))
+        with self.settings(TERMINAL_OWNER_ID=""):
+            self.assertFalse(native_terminal_allowed(fake_user()))
+        self.is_admin.assert_called_once_with()
 
     def test_rejects_anonymous_inactive_and_unverified_accounts(self):
         for account in (

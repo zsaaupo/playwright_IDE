@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 from django.conf import settings
 from django.core.cache import cache
 
+from .operator import OperatorSettingError, configured_operator_id
+
 LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
 FORWARDED_HEADERS = {b"forwarded", b"x-forwarded-for", b"x-forwarded-host", b"x-forwarded-proto", b"x-real-ip"}
 FORWARDED_HTTP_HEADERS = {
@@ -38,17 +40,31 @@ def local_origin():
     return normalized_local_origin(settings.TERMINAL_ORIGIN)
 
 
-def native_terminal_allowed(user):
+def native_terminal_allowed(user, *, operator_id=None):
     if not (
         settings.DEBUG and settings.TERMINAL_ENABLED and os.name == "nt" and local_origin()
+        and settings.TERMINAL_BACKEND in {"native", "podman"}
         and user.is_authenticated and user.is_active and user.email_verified_at is not None
     ):
         return False
     # A host shell can read the server's database and encryption key. Restrict it
     # to the trusted Windows operator, including on reconnect and periodic checks.
-    if settings.AI_ENCRYPTION_KEY and str(user.pk) != settings.TERMINAL_OWNER_ID:
+    if (
+        settings.TERMINAL_BACKEND == "native" and settings.AI_ENCRYPTION_KEY
+        and str(user.pk) != (settings.TERMINAL_OWNER_ID if operator_id is None else operator_id)
+    ):
         return False
     return not ctypes.windll.shell32.IsUserAnAdmin()
+
+
+def terminal_allowed(user):
+    if settings.TERMINAL_BACKEND == "native" and settings.AI_ENCRYPTION_KEY and user.is_authenticated:
+        try:
+            operator_id = configured_operator_id()
+        except OperatorSettingError:
+            return False
+        return native_terminal_allowed(user, operator_id=operator_id)
+    return native_terminal_allowed(user)
 
 
 def local_http_request(request):

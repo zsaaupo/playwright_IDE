@@ -29,7 +29,7 @@ async function terminalUI(t) {
     }
     window.confirm = () => true;
     window.fetch = async (url, options) => {
-        requests.push({url, options});
+        requests.push({url: new URL(url, window.location.href).href, options});
         return jsonResponse({ticket: `ticket-${requests.length}`});
     };
     window.ResizeObserver = class {

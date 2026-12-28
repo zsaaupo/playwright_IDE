@@ -47,8 +47,11 @@ Calls execute in order and their results will be returned in the next request.
 List a specific folder or search by a fragment of a relative path to find existing code.
 Read existing files before editing them. read_file returns up to 120 lines per call, with a
 next_line value when there is more. Preserve unrelated code. write_file creates files in
-existing folders. Writes and edits are staged until your final answer and then saved if
-the saved revisions still match. Use file tools only as needed for the user's current request.
+existing folders. Use file tools only as needed for the user's current request.
+""".strip()
+
+CHAT_INSTRUCTIONS = """
+Writes and edits are staged until your final answer and then saved if the saved revisions still match.
 When finished, reply with just a concise user-facing answer. Summarize the changes and
 any limits. The application reports the actual save results separately.
 """.strip()
@@ -115,13 +118,27 @@ def entry_result(entries, fragment=""):
 
 
 class AgentFiles:
-    def __init__(self):
+    def __init__(self, write_path=source_path, *, track_evidence=False):
+        self.write_path = write_path
+        self.track_evidence = track_evidence
         self.sources = {}
         self.changes = {}
+        self.read_ranges = {}
 
     @property
     def proposals(self):
         return list(self.changes.values())
+
+    @property
+    def evidence(self):
+        return {path: self.sources[path]["revision"] for path in self.read_ranges}
+
+    def read_excerpt(self, path, excerpt):
+        ranges = self.read_ranges.get(path)
+        if not ranges:
+            return False
+        lines = self.sources[path]["content"].splitlines(keepends=True)
+        return any(excerpt in "".join(lines[start:stop]) for start, stop in ranges)
 
     def read_file(self, workspace, path, start_line=1):
         source_path(path)
@@ -148,6 +165,8 @@ class AgentFiles:
             if size > 12000 and stop > start:
                 break
             stop += 1
+        if self.track_evidence and path not in self.changes and stop > start:
+            self.read_ranges.setdefault(path, []).append((start, stop))
         return {
             "content": "".join(lines[start:stop]),
             "start_line": start_line,
@@ -155,7 +174,7 @@ class AgentFiles:
         }
 
     def write_file(self, workspace, path, content):
-        source_path(path)
+        self.write_path(path)
         # Resolve the parent and check the destination, including dangling links.
         target = workspace.destination(path)
         if target.relative_to(workspace.root).as_posix() != path:
@@ -168,7 +187,7 @@ class AgentFiles:
         raise WorkspaceProblem("edit_conflict", "This path already exists. Read and edit it instead.", 409)
 
     def edit_file(self, workspace, path, old_text, new_text):
-        source_path(path)
+        self.write_path(path)
         if not isinstance(old_text, str) or not old_text or not isinstance(new_text, str):
             raise WorkspaceProblem("agent_edit", "Provide exact old text and a replacement.")
         original = self.sources.get(path)
@@ -191,6 +210,8 @@ class AgentFiles:
             raise WorkspaceProblem("agent_content", "Provide valid UTF-8 source with no credentials, up to 48 KiB.")
         if original and content == original["content"]:
             self.changes.pop(path, None)
+            return {"status": "unchanged"}
+        if path in self.changes and self.changes[path]["content"] == content:
             return {"status": "unchanged"}
         if path not in self.changes and (
             len(self.changes) >= MAX_FILES or any(item.casefold() == path.casefold() for item in self.changes)

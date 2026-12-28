@@ -16,6 +16,8 @@
     const status = find("[data-agent-status]");
     const dialog = find("[data-agent-review]");
     const stop = find("[data-agent-stop]");
+    const send = find("[data-agent-send]");
+    const generateQA = find("[data-agent-generate-qa]");
     const token = form.elements.csrfmiddlewaretoken.value;
     const base = new URL(pane.dataset.assistantUrl, window.location.href);
     const preference = "eqa.model." + workspace.dataset.user + "." + workspace.dataset.project;
@@ -54,8 +56,10 @@
         find("[data-agent-back]").disabled = busy;
         find("[data-agent-refresh]").disabled = busy;
         find("[data-agent-delete]").disabled = busy || !conversation;
-        find("[data-agent-send]").disabled = model.disabled;
-        find("[data-agent-send]").hidden = Boolean(controller);
+        send.disabled = model.disabled;
+        send.hidden = Boolean(controller);
+        generateQA.disabled = model.disabled;
+        generateQA.hidden = Boolean(controller);
         stop.hidden = !controller;
         stop.disabled = !controller || saving;
         for (const button of history.querySelectorAll("button")) button.disabled = busy;
@@ -102,6 +106,32 @@
         return item;
     }
 
+    function renderCoverage(article, turn) {
+        if (turn.intent !== "qa_generate") return;
+        if (turn.coverage?.length) {
+            const details = element(article, "details", "ide-agent-activity");
+            element(details, "summary", "", "QA coverage");
+            details.open = true;
+            const list = element(details, "ul", "");
+            for (const row of turn.coverage) {
+                const item = element(list, "li", "", row.workflow);
+                if (row.status === "existing") {
+                    element(item, "p", "ide-hint", "Existing spec cited · " + row.path);
+                    element(item, "code", "", row.excerpt);
+                } else if (row.status === "proposed") {
+                    element(item, "p", "ide-hint", row.path + " · Not run");
+                } else {
+                    element(item, "p", "ide-hint", "Coverage gap · " + row.detail);
+                }
+            }
+        }
+        if (turn.qa_script === "missing") {
+            element(article, "p", "ide-hint", "This workspace has no qa script. Check its Playwright command before running tests.");
+        } else if (turn.qa_script === "unverified") {
+            element(article, "p", "ide-hint", "The qa script could not be verified. Check package.json before running tests.");
+        }
+    }
+
     function render() {
         find("[data-agent-title]").textContent = conversation?.title || "New session";
         messages.replaceChildren();
@@ -116,10 +146,12 @@
                 for (const step of turn.steps) addStep(list, step);
             }
             if (turn.summary) element(article, "p", "ide-agent-reply", turn.summary);
+            renderCoverage(article, turn);
             for (const proposal of turn.proposals) {
                 const label = proposal.status === "applied" ? "Saved" :
                     proposal.status === "rejected" ? "Rejected" : "Review";
-                const button = element(article, "button", "ide-agent-change", label + " · " + proposal.path);
+                const execution = turn.intent === "qa_generate" ? " · Not run" : "";
+                const button = element(article, "button", "ide-agent-change", label + " · " + proposal.path + execution);
                 button.type = "button";
                 button.addEventListener("click", () => preview(proposal));
             }
@@ -183,16 +215,15 @@
         try {
             while (true) {
                 const chunk = await reader.read().catch(() => null);
-                signal.throwIfAborted();
-                if (!chunk || chunk.done) {
+                if (signal.aborted || !chunk || chunk.done) {
                     if (turnId) {
-                        status.textContent = "Connection lost. Checking the saved session…";
+                        status.textContent = signal.aborted ? "Checking the saved session…" : "Connection lost. Checking the saved session…";
                         const saved = await request(conversation.id + "/", {
-                            signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+                            signal: AbortSignal.timeout(8000),
                         }).then((result) => result.json()).catch(() => null);
-                        signal.throwIfAborted();
                         if (saved?.turns?.some((turn) => turn.id === turnId)) return {saved, turnId};
                     }
+                    signal.throwIfAborted();
                     throw new Error("Connection lost. Reopen the session to check for saved changes.");
                 }
                 buffer += decoder.decode(chunk.value, {stream: true});
@@ -235,6 +266,9 @@
         const prompt = message.value.trim();
         if (busy || !model.value || !prompt) return;
         const [provider, modelId] = JSON.parse(model.value);
+        const qa = event.submitter === generateQA;
+        const data = {provider, model: modelId, message: prompt};
+        if (qa) data.intent = "qa_generate";
         busy = true;
         controller = new AbortController();
         updateControls();
@@ -250,8 +284,7 @@
                 index.set(conversation.id, conversation);
             }
             const response = await request(conversation.id + "/generate/", {
-                method: "POST", data: {provider, model: modelId, message: prompt},
-                signal: controller.signal,
+                method: "POST", data, signal: controller.signal,
             });
             const {saved, turnId} = await readStream(response, activity, controller.signal);
             conversation = saved;
@@ -259,8 +292,9 @@
             message.value = "";
             const proposals = saved.turns.find((turn) => turn.id === turnId)?.proposals || [];
             showSavedChanges(proposals);
-            status.textContent = proposals.some((proposal) => proposal.status === "pending") ?
-                "Some changes need review." : "";
+            const pending = proposals.filter((proposal) => proposal.status === "pending").length;
+            status.textContent = pending ? (qa ? `${pending} QA ${pending === 1 ? "draft needs" : "drafts need"} review.` :
+                "Some changes need review.") : "";
         } catch (error) {
             status.textContent = error.name === "AbortError" ? "Agent stopped. Reopen the session to check its latest state." : error.message;
         } finally {
@@ -331,7 +365,7 @@
     message.addEventListener("keydown", (event) => {
         if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
             event.preventDefault();
-            if (!busy && !model.disabled) form.requestSubmit();
+            if (!busy && !model.disabled) form.requestSubmit(send);
         }
     });
     workspace.addEventListener("workspace-ask", ({detail}) => {

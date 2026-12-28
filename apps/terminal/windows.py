@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from subprocess import list2cmdline
 
 SHELL_ENVIRONMENT = {
     "APPDATA", "COMPUTERNAME", "COMSPEC", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA",
@@ -9,16 +10,20 @@ SHELL_ENVIRONMENT = {
 }
 
 
-class WindowsTerminal:
-    def __init__(self, cwd, cols, rows):
+def shell_environment():
+    environment = {name: value for name, value in os.environ.items() if name.upper() in SHELL_ENVIRONMENT}
+    environment["TERM"] = "xterm-256color"
+    return environment
+
+
+class WindowsPTY:
+    def __init__(self, executable, args, cwd, cols, rows):
         import win32api
         import win32con
         import win32job
         from winpty import Backend, PTY
 
-        powershell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-        environment = {name: value for name, value in os.environ.items() if name.upper() in SHELL_ENVIRONMENT}
-        environment["TERM"] = "xterm-256color"
+        environment = shell_environment()
         env = "\0".join(f"{name}={value}" for name, value in sorted(environment.items())) + "\0"
         job = win32job.CreateJobObject(None, "")
         process_handle = None
@@ -27,8 +32,9 @@ class WindowsTerminal:
             limits["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
             win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, limits)
             pty = PTY(cols, rows, backend=Backend.ConPTY)
-            if not pty.spawn(str(powershell), cmdline=" -NoLogo -NoProfile", cwd=str(cwd), env=env) or not pty.pid:
-                raise OSError("PowerShell could not be started.")
+            cmdline = " " + list2cmdline(args)
+            if not pty.spawn(str(executable), cmdline=cmdline, cwd=str(cwd), env=env) or not pty.pid:
+                raise OSError("The terminal process could not be started.")
             process_handle = win32api.OpenProcess(win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE, False, pty.pid)
             win32job.AssignProcessToJobObject(job, process_handle)
         except Exception:
@@ -66,3 +72,10 @@ class WindowsTerminal:
             self.job.Close()
         finally:
             self.pty = None
+
+
+class WindowsTerminal(WindowsPTY):
+    def __init__(self, cwd, cols, rows):
+        system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+        powershell = system_root / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        super().__init__(powershell, ["-NoLogo", "-NoProfile"], cwd, cols, rows)

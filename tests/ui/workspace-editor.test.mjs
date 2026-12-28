@@ -6,7 +6,7 @@ import { bundleFixture, jsonResponse, key, until, workspace } from "./workspace-
 const source = await bundleFixture("workspace-editor.js", (path) => {
     if (path.endsWith("/editor.api.js")) {
         return `const monaco = globalThis.fixtureMonaco;
-            export const {editor, Uri, EndOfLinePreference} = monaco;`;
+            export const {editor, Uri, KeyCode, KeyMod} = monaco;`;
     }
     if (path.endsWith("/typescript/monaco.contribution.js")) {
         return `const languages = globalThis.fixtureLanguages;
@@ -30,8 +30,10 @@ function monacoFixture() {
     let created = 0;
     const monaco = {
         Uri: {from: ({path}) => ({toString: () => `file://${path}`})},
-        EndOfLinePreference: {TextDefined: 0},
+        KeyCode: {KeyI: 39},
+        KeyMod: {CtrlCmd: 1 << 11},
         editor: {
+            EndOfLinePreference: {TextDefined: 0},
             create: () => viewer,
             createDiffEditor: () => diff,
             setTheme() {},

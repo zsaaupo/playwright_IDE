@@ -13,7 +13,7 @@ from django.db import transaction
 from apps.files.storage import WorkspaceProblem, provision_workspace
 from apps.projects.models import Project
 
-from .access import claim_ticket, local_websocket, native_terminal_allowed
+from .access import claim_ticket, local_websocket, terminal_allowed as native_terminal_allowed
 from .sessions import TerminalUnavailable, terminal_hub
 
 logger = logging.getLogger(__name__)
@@ -63,7 +63,7 @@ class LocalTerminalConsumer(AsyncWebsocketConsumer):
         protocols = self.scope.get("subprotocols", ())
         tickets = [value.removeprefix("eqa-ticket.") for value in protocols if value.startswith("eqa-ticket.")]
         if (
-            not local_websocket(self.scope) or not native_terminal_allowed(user)
+            not local_websocket(self.scope) or not await asyncio.to_thread(native_terminal_allowed, user)
             or not self.session_key or "eqa-terminal" not in protocols or len(tickets) != 1
         ):
             await self.close(code=4403)
@@ -90,7 +90,7 @@ class LocalTerminalConsumer(AsyncWebsocketConsumer):
         session_store = import_module(settings.SESSION_ENGINE).SessionStore
         user = await get_user({"session": session_store(session_key=self.session_key)})
         return (
-            native_terminal_allowed(user) and user.pk == self.user_id
+            user.pk == self.user_id and await asyncio.to_thread(native_terminal_allowed, user)
             and await project_exists(self.user_id, self.project_id)
         )
 

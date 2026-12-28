@@ -20,11 +20,15 @@ from apps.projects.services import owned_project
 from . import services
 from .credentials import ConnectionProblem, available_models, resolve_credential
 from .providers import GEMINI_IDLE_SECONDS, PROVIDERS, ProviderProblem, stream_provider
+from .qa import QA_INTENT, QA_RESULT_PREFIX, qa_write_path
 from .workspace_tools import (
-    ACTION_PREFIX, MAX_CALLS_PER_ROUND, MAX_RESPONSE, MAX_ROUNDS, MAX_TOOL_OUTPUT, AgentFiles, redact,
+    ACTION_PREFIX, MAX_CALLS_PER_ROUND, MAX_RESPONSE, MAX_ROUNDS, MAX_TOOL_OUTPUT, AgentFiles,
 )
 
 logger = logging.getLogger(__name__)
+MAX_PROVIDER_INPUT = 256 * 1024
+USAGE_FIELDS = ("input_tokens", "output_tokens")
+OMITTED_RESULTS = "Some tool results did not fit. Narrow the path or read a shorter section."
 
 
 class ModelChoice(serializers.Serializer):
@@ -40,6 +44,7 @@ class Completion(ModelChoice):
 
 class Generation(ModelChoice):
     message = serializers.CharField(max_length=8000)
+    intent = serializers.ChoiceField(choices=("chat", QA_INTENT), default="chat")
 
     def validate(self, attrs):
         if self.initial_data.keys() - self.fields.keys():
@@ -68,6 +73,19 @@ def event(kind, **fields):
     return json.dumps({"type": kind, **fields}, ensure_ascii=True) + "\n"
 
 
+class AgentStreamResponse(StreamingHttpResponse):
+    def __init__(self, events):
+        super().__init__(events, content_type="application/x-ndjson; charset=utf-8")
+        self.events = events
+        self["X-Accel-Buffering"] = "no"
+
+    async def __aiter__(self):
+        # The ASGI handler closes this iterator even when it is suspended at a yield.
+        async with aclosing(self.events):
+            async for part in self.streaming_content:
+                yield part
+
+
 async def stream_with_heartbeat(stream, chunks, usage):
     # Keep the response connection active during provider calls.
     packets = asyncio.Queue(maxsize=32)
@@ -80,7 +98,7 @@ async def stream_with_heartbeat(stream, chunks, usage):
                     if kind == "activity":
                         await packets.put(event("activity", message=value))
                     elif kind == "usage":
-                        for key in ("input_tokens", "output_tokens"):
+                        for key in USAGE_FIELDS:
                             if type(value.get(key)) is int and value[key] >= 0:
                                 usage[key] = value[key]
                     elif kind == "delta":
@@ -112,14 +130,28 @@ async def stream_with_heartbeat(stream, chunks, usage):
 
 
 TOOL_LABELS = {
+    "read_skill_file": "Read skill",
     "list_files": "List files", "search_files": "Search paths", "read_file": "Read",
     "write_file": "Stage new file", "edit_file": "Stage edit", "unknown": "Workspace tool",
 }
 
 
-def parse_actions(reply):
+def parse_actions(reply, *, gemini_qa=False):
+    payload = reply.removeprefix(ACTION_PREFIX).strip()
     try:
-        actions = json.loads(reply.removeprefix(ACTION_PREFIX))
+        if gemini_qa:
+            # A Gemini draft may append text after a complete action batch.
+            # Only consume the first batch. Never execute trailing model output.
+            actions, end = json.JSONDecoder().raw_decode(payload)
+            trailing = payload[end:].lstrip(" \t")
+            if trailing and not trailing.startswith(("\n", "\r\n")):
+                raise ProviderProblem("Unexpected text on the same line as the workspace request.")
+        else:
+            actions = json.loads(payload)
+    except json.JSONDecodeError as error:
+        raise ProviderProblem(
+            f"Invalid workspace JSON at line {error.lineno}, column {error.colno}: {error.msg}."
+        ) from error
     except (ValueError, RecursionError) as error:
         raise ProviderProblem("The model returned an unreadable workspace request.") from error
     if not isinstance(actions, list) or not 1 <= len(actions) <= MAX_CALLS_PER_ROUND:
@@ -128,40 +160,75 @@ def parse_actions(reply):
 
 
 def remember_results(history, results):
-    history.extend(result.copy() for result in results)
-    for result in history:
-        size = len(json.dumps(history, ensure_ascii=True))
-        if size <= MAX_TOOL_OUTPUT:
-            break
-        for key in ("content", "paths"):
-            if key in result:
-                del result[key]
-                result["omitted"] = "Older data omitted. Read or list again if needed."
+    history.extend(results)
+    if len(json.dumps(history, ensure_ascii=True)) <= MAX_TOOL_OUTPUT:
+        return
+    if history[0].get("omitted"):
+        del history[0]
+    while history and len(json.dumps([{"omitted": OMITTED_RESULTS}, *history], ensure_ascii=True)) > MAX_TOOL_OUTPUT:
+        del history[0]
+    history.insert(0, {"omitted": OMITTED_RESULTS})
+
+
+def provider_context(prompt, instructions, history, last_round):
+    context = {
+        **prompt["context"], "tool_results": history.copy(), "tool_calls_available": not last_round,
+    }
+    turns = context["previous_turns"].copy()
+    context["previous_turns"] = turns
+    results = context["tool_results"]
+    # Budget the two serialized text fields before adding provider-specific envelope fields.
+    context_budget = MAX_PROVIDER_INPUT - len(json.dumps(instructions, ensure_ascii=True))
+    while True:
+        serialized = json.dumps(context, ensure_ascii=True)
+        if len(json.dumps(serialized, ensure_ascii=True)) <= context_budget:
+            return serialized
+        if turns:
+            del turns[0]
+        elif results:
+            del results[0]
+            context["tool_result_notice"] = OMITTED_RESULTS
+        else:
+            raise ProviderProblem("The request and trusted guidance exceed the context limit. Use a shorter request or skill.")
 
 
 async def generate_events(user, project_id, conversation_id, prompt):
     lease = f"assistant:generate:{project_id}:{conversation_id}"
     deadline = GEMINI_IDLE_SECONDS + 300 if prompt["provider"] == "gemini" else 300
-    if not await cache.aadd(lease, True, timeout=deadline + 60):
+    turn_id = prompt["turn_id"]
+    if not await cache.aadd(lease, turn_id, timeout=deadline + 60):
         yield event("error", message="A response is already being generated for this session.")
         return
-    agent = AgentFiles()
+    qa = prompt.get("intent") == QA_INTENT
+    agent = AgentFiles(qa_write_path, track_evidence=True) if qa else AgentFiles()
     history = []
     steps = []
     usage = {}
+    missing_usage = False
+    previous_batch = None
     try:
-        yield event("activity", message="Agent is starting…", turn_id=prompt["turn_id"])
+        yield event("activity", message="Agent is starting…", turn_id=turn_id)
         async with asyncio.timeout(deadline):
             credential = await database_sync_to_async(resolve_credential)(user, prompt["provider"], prompt["model"])
             for round_index in range(MAX_ROUNDS + 1):
                 last_round = round_index == MAX_ROUNDS
-                context = json.dumps({
-                    **prompt["context"], "tool_results": history,
-                    "tool_calls_available": not last_round,
-                }, ensure_ascii=True)
                 instructions = prompt["instructions"]
+                gemini_qa = qa and prompt["provider"] == "gemini"
+                if gemini_qa:
+                    instructions += (
+                        "\nBatch independent reads. Return only one EQA_ACTIONS array per tool round. "
+                        "Use valid JSON escapes for code, doubling each literal backslash. "
+                        "Prefer plain string locators when possible. End immediately after the array."
+                    )
+                    if agent.proposals:
+                        instructions += (
+                            "\nAlready staged for review: " + json.dumps([item["path"] for item in agent.proposals])
+                            + ". Do not repeat completed work. If all requested drafts are staged, "
+                            "return EQA_QA_RESULT and the workflows JSON now, without tools."
+                        )
                 if last_round:
                     instructions += "\nThe tool limit has been reached. Give your final answer now."
+                context = provider_context(prompt, instructions, history, last_round)
                 chunks = []
                 round_usage = {}
                 stream = stream_provider(prompt["provider"], prompt["model"], instructions, context, credential)
@@ -170,16 +237,25 @@ async def generate_events(user, project_id, conversation_id, prompt):
                         yield packet
                 for key, value in round_usage.items():
                     usage[key] = usage.get(key, 0) + value
-                reply = "".join(chunks).strip().replace("EQA_ACTIONS\r\n", ACTION_PREFIX, 1)
+                missing_usage |= len(round_usage) != len(USAGE_FIELDS)
+                reply = "".join(chunks).strip()
+                header, separator, body = reply.partition("\r\n")
+                if separator and header + "\n" in (ACTION_PREFIX, QA_RESULT_PREFIX):
+                    reply = header + "\n" + body
                 if not reply:
                     raise ProviderProblem("The provider returned an empty response.")
                 if not reply.startswith(ACTION_PREFIX):
                     if reply.startswith("EQA_ACTIONS"):
-                        raise ProviderProblem("The model returned an unreadable workspace request.")
+                        raise ProviderProblem("Expected a line break after EQA_ACTIONS.")
                     break
                 if last_round:
+                    if gemini_qa and agent.proposals:
+                        # Discard the unprocessed request. finish_prompt rechecks evidence
+                        # and marks missing coverage as unverified, without writing files.
+                        reply = ""
+                        break
                     raise ProviderProblem("The agent reached its workspace limit. Try a smaller request.")
-                actions = parse_actions(reply)
+                actions = parse_actions(reply, gemini_qa=gemini_qa)
                 results = await database_sync_to_async(services.run_actions)(
                     user, project_id, conversation_id, prompt, agent, actions,
                 )
@@ -192,23 +268,34 @@ async def generate_events(user, project_id, conversation_id, prompt):
                         step["error"] = result["error"]
                     steps.append(step)
                     yield event("tool", **step)
+                batch = json.dumps([actions, results], sort_keys=True, ensure_ascii=True)
+                if batch == previous_batch and all(result.get("status") != "staged" for result in results):
+                    last_step = steps[-1]
+                    detail = last_step.get("error", "The result was unchanged.")
+                    raise ProviderProblem(f"Workspace actions repeated without progress. {last_step['label']}. {detail}")
+                previous_batch = batch
+        if missing_usage:
+            usage["status"] = "partial" if usage else "unavailable"
         if agent.proposals:
-            yield event("activity", message="Saving workspace changes…", saving=True)
+            message = "Saving QA drafts for review…" if qa else "Saving workspace changes…"
+            yield event("activity", message=message, saving=True)
         conversation = await database_sync_to_async(services.finish_prompt)(
-            user, project_id, conversation_id, prompt, redact(reply)[:6000], agent.proposals, steps, usage,
+            user, project_id, conversation_id, prompt, reply, agent, steps, usage,
         )
-        yield event("complete", conversation=conversation)
+        terminal = event("complete", conversation=conversation)
     except (ConnectionProblem, ProviderProblem, WorkspaceProblem) as error:
-        yield event("error", message=str(error))
+        terminal = event("error", message=str(error))
     except TimeoutError:
-        yield event("error", message="The agent timed out.")
+        terminal = event("error", message="The agent timed out.")
     except (OSError, Http404):
-        yield event("error", message="The project or session became unavailable. Reopen it to check saved changes.")
+        terminal = event("error", message="The project or session became unavailable. Reopen it to check saved changes.")
     except Exception:
         logger.warning("Assistant generation failed unexpectedly", exc_info=False)
-        yield event("error", message="The session could not be saved.")
+        terminal = event("error", message="The session could not be saved.")
     finally:
-        await cache.adelete(lease)
+        if await cache.aget(lease) == turn_id:
+            await cache.adelete(lease)
+    yield terminal
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -287,12 +374,7 @@ class GenerateAPI(AssistantAPI):
         data = validated(Generation, request.data)
         user = request.user
         prompt = operation(services.prepare_prompt, user, project_id, conversation_id, **data)
-        response = StreamingHttpResponse(
-            generate_events(user, project_id, conversation_id, prompt),
-            content_type="application/x-ndjson; charset=utf-8",
-        )
-        response["X-Accel-Buffering"] = "no"
-        return response
+        return AgentStreamResponse(generate_events(user, project_id, conversation_id, prompt))
 
 
 class ReviewAPI(AssistantAPI):
