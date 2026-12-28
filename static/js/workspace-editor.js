@@ -130,8 +130,27 @@ export function createWorkspaceEditor(root, {read, write, loadContext, report}) 
                 scrollBeyondLastLine: false,
                 tabSize: 2,
             });
+            if (editor.addAction && find("[data-editor-ask]")) installAI(editor);
         }
         return editor;
+    }
+
+    function installAI(current) {
+        function ask() {
+            if (!active || review || active.encoding === "hex") return;
+            if (dirty(active)) {
+                feedback.textContent = "Save this file before asking the agent about it.";
+                return;
+            }
+            const range = current.getSelection();
+            const detail = {path: active.path};
+            if (range && !range.isEmpty()) {
+                detail.label = active.path + " lines " + range.startLineNumber + "–" + range.endLineNumber;
+            }
+            root.dispatchEvent(new CustomEvent("workspace-ask", {detail}));
+        }
+        current.addAction({id: "eqa.ask", label: "Ask agent", keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyI], run: ask});
+        find("[data-editor-ask]").addEventListener("click", ask);
     }
 
     function persistTabs() {
@@ -471,14 +490,14 @@ export function createWorkspaceEditor(root, {read, write, loadContext, report}) 
             const latest = await read(path);
             if (!documents.includes(item) || item.path !== path || item.revision !== revision) return;
             if (item.saving || item.comparing || dirty(item) || review?.document === item) {
-                item.notice = "The assistant changed the saved file. Use Compare to review your draft.";
+                item.notice = "The agent changed the saved file. Use Compare to review your draft.";
             } else if (latest.revision !== revision) {
                 applySavedContent(item, latest);
                 item.baseline = modelText(item.model);
                 item.baselineEncoding = latest.encoding;
                 item.revision = latest.revision;
                 item.savedVersion = item.model.getAlternativeVersionId();
-                item.notice = "Loaded the accepted assistant change.";
+                item.notice = "Loaded the saved agent change.";
             }
         } catch (error) {
             if (documents.includes(item)) item.notice = error.message;

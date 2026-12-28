@@ -467,8 +467,8 @@ function encodeEditorBytes(content, encoding) {
     });
 
     find("[data-file-refresh]").addEventListener("click", () => refreshTree());
-    root.addEventListener("workspace-proposal-applied", (event) => {
-        code.refreshSavedPath(event.detail.path);
+    root.addEventListener("workspace-agent-saved", (event) => {
+        for (const path of event.detail.paths) code.refreshSavedPath(path);
         refreshTree();
     });
     refreshTree();

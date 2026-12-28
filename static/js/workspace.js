@@ -129,6 +129,10 @@
         applySizes();
     }
 
+    root.addEventListener("workspace-show-assistant", () => {
+        if (!isVisible("assistant")) togglePanel("assistant");
+    });
+
     function togglePanel(name) {
         const opening = !isVisible(name);
         const drawer = name !== "panel" && narrow.matches;

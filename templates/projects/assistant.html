@@ -1,31 +1,41 @@
 <section class="ide-agent" data-assistant-url="{% url 'projects_api:assistant:conversations' project.id %}">
-    <div class="ide-agent-history">
-        <label>Conversation <select data-agent-history><option value="">New conversation</option></select></label>
-        <div class="ide-file-controls">
-            <button type="button" data-agent-new>New</button>
+    <div class="ide-agent-sessions" data-agent-sessions>
+        <div class="ide-agent-toolbar">
+            <button type="button" data-agent-new disabled>New session</button>
+            <button type="button" data-agent-refresh>Refresh</button>
+        </div>
+        <h3>{{ project.name }}</h3>
+        <ul class="ide-agent-history" data-agent-history aria-label="Project sessions"></ul>
+        <p class="ide-hint" data-agent-empty hidden>No sessions yet.</p>
+    </div>
+    <div class="ide-agent-chat" data-agent-chat hidden>
+        <div class="ide-agent-toolbar">
+            <button type="button" data-agent-back>Sessions</button>
+            <h3 data-agent-title>New session</h3>
             <button type="button" data-agent-delete disabled>Delete</button>
         </div>
+        <div class="ide-agent-messages" data-agent-messages role="log" aria-label="Conversation messages"></div>
+        <form class="ide-agent-form" data-agent-form>
+            {% csrf_token %}
+            <textarea name="message" aria-label="Message the project agent" rows="3" required maxlength="8000"
+                      placeholder="Ask about this project or describe a code change"></textarea>
+            <div class="ide-agent-toolbar ide-agent-compose-actions">
+                <select name="model" aria-label="AI model" required disabled></select>
+                <button type="button" data-agent-stop disabled hidden>Stop</button>
+                <button type="submit" data-agent-send disabled>Send</button>
+            </div>
+        </form>
+        <p class="ide-hint">The selected provider receives your chat and the saved code the agent reads. The agent saves requested edits.</p>
     </div>
-    <div class="ide-agent-messages" data-agent-messages aria-label="Conversation messages"></div>
-    <form class="ide-agent-form" data-agent-form>
-        {% csrf_token %}
-        <label>Model <select name="model" required disabled></select></label>
-        <label>Referenced files <textarea name="files" rows="2" spellcheck="false" placeholder="One workspace path per line"></textarea></label>
-        <button type="button" data-agent-reference>Use selected file</button>
-        <label>Text attachments <input type="file" name="attachments" accept=".txt,.log,.md,.ts,.js,.json" multiple></label>
-        <label>Ask the assistant <textarea name="message" rows="3" required maxlength="8000" placeholder="Describe the Playwright change"></textarea></label>
-        <p class="ide-hint">Your request, referenced files, and attachments are sent to the selected provider.</p>
-        <div class="ide-file-controls">
-            <button type="submit" data-agent-send disabled>Send</button>
-            <button type="button" data-agent-stop disabled>Stop</button>
-        </div>
-    </form>
-    <p class="ide-hint ide-agent-status" role="status" data-agent-status>Loading assistant…</p>
+    <div class="ide-agent-footer">
+        <p class="ide-hint ide-agent-status" role="status" data-agent-status>Loading sessions…</p>
+        <a href="{% url 'ai-setup' %}" target="_blank" rel="noopener">AI setup ↗</a>
+    </div>
     <dialog class="ide-file-dialog ide-agent-review" data-agent-review aria-labelledby="ide-agent-review-title">
         <h2 id="ide-agent-review-title" data-agent-review-title></h2>
         <div class="ide-agent-diff">
             <section><h3>Before</h3><pre data-agent-before></pre></section>
-            <section><h3>Proposed</h3><pre data-agent-after></pre></section>
+            <section><h3>Agent change</h3><pre data-agent-after></pre></section>
         </div>
         <p class="ide-hint" role="alert" data-agent-review-error></p>
         <div class="ide-file-controls">

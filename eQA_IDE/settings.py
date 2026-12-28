@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "apps.common",
     "apps.accounts",
+    "apps.agents",
     "apps.projects",
     "apps.execution",
 ]
@@ -57,6 +58,7 @@ ASGI_APPLICATION = "eQA_IDE.asgi.application"
 WSGI_APPLICATION = "eQA_IDE.wsgi.application"
 CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 TERMINAL_ENABLED = env_flag("TERMINAL_ENABLED")
+TERMINAL_OWNER_ID = os.getenv("EQA_TERMINAL_OWNER_ID", "").strip()
 TERMINAL_ORIGIN = os.getenv("TERMINAL_ORIGIN", "http://127.0.0.1:8000")
 
 TEMPLATES = [
@@ -139,12 +141,11 @@ PRIVATE_STORAGE_ROOT = Path(
 ).resolve()
 WORKSPACE_MAX_FILE_BYTES = 1024 * 1024
 DATA_UPLOAD_MAX_NUMBER_FILES = None
-AI_ASSISTANT_ENABLED = env_flag("EQA_AI_ENABLED")
-AI_PLAYWRIGHT_SKILL = os.getenv("EQA_AI_PLAYWRIGHT_SKILL", "").strip()
-AI_PROVIDERS = {
-    "openai": {"key": os.getenv("EQA_AI_OPENAI_API_KEY", ""), "models": env_list("EQA_AI_OPENAI_MODELS")},
-    "anthropic": {"key": os.getenv("EQA_AI_ANTHROPIC_API_KEY", ""), "models": env_list("EQA_AI_ANTHROPIC_MODELS")},
-}
+AI_ASSISTANT_ENABLED = env_flag("EQA_AI_ENABLED", True)
+AI_PLAYWRIGHT_SKILL = os.getenv("EQA_AI_PLAYWRIGHT_SKILL", "skills/playwright-tester/SKILL.md").strip()
+AI_ENCRYPTION_KEY = os.getenv("EQA_AI_ENCRYPTION_KEY", "").strip()
+if not AI_ENCRYPTION_KEY:
+    AI_ENCRYPTION_KEY = dotenv_values(BASE_DIR / ".env.ai", interpolate=False).get("EQA_AI_ENCRYPTION_KEY") or ""
 
 SMTP_USERNAME = os.getenv("EMAIL_HOST_USER", "")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL") or SMTP_USERNAME or "eQA <eqa@localhost>"

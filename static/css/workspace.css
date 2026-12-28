@@ -434,8 +434,11 @@
 }
 
 .ide-editor-bar .ide-file-controls {
-    flex: none;
+    flex: 0 1 auto;
+    justify-content: end;
 }
+
+.ide-editor-bar { flex-wrap: wrap; height: auto; }
 
 .ide-text-editor {
     display: grid;
@@ -605,28 +608,57 @@
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 0.55rem;
     min-height: 0;
+    gap: 0.55rem;
     padding: 0.65rem;
 }
 
-.ide-agent-history, .ide-agent-form, .ide-agent label {
-    display: grid;
-    gap: 0.3rem;
+.ide-agent [hidden] {
+    display: none;
+}
+
+.ide-agent-sessions, .ide-agent-chat {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.55rem;
+    min-height: 0;
+}
+
+.ide-agent-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
     min-width: 0;
 }
 
-.ide-agent-history, .ide-agent-form, .ide-agent-status {
-    flex: 0 0 auto;
+.ide-agent h3 {
+    margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ink);
+    font: inherit;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-.ide-agent {
+.ide-agent-toolbar h3 {
+    flex: 1;
+}
+
+.ide-agent-history {
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
     overflow: auto;
 }
 
-.ide-agent select, .ide-agent textarea, .ide-agent input, .ide-agent button {
+.ide-agent :is(select, textarea, button) {
+    min-width: 0;
     max-width: 100%;
-    padding: 0.25rem 0.4rem;
+    padding: 0.3rem 0.45rem;
     border: 1px solid var(--ide-line);
     border-radius: 0.3rem;
     background: var(--surface);
@@ -634,37 +666,102 @@
     font: inherit;
 }
 
-.ide-agent button {
-    justify-self: start;
-}
-
 .ide-agent button:disabled {
     opacity: 0.55;
 }
 
+.ide-agent .ide-agent-session {
+    width: 100%;
+    border-color: transparent;
+    background: transparent;
+    overflow: hidden;
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ide-agent-session:hover:not(:disabled), .ide-agent-session:focus-visible {
+    border-color: var(--ide-line);
+    background: var(--surface);
+}
+
 .ide-agent-messages {
-    flex: 1 0 4.5rem;
+    flex: 1;
+    min-height: 0;
     overflow: auto;
     overflow-wrap: anywhere;
 }
 
 .ide-agent-turn {
-    margin-block-end: 0.5rem;
-    padding: 0.5rem;
-    border: 1px solid var(--ide-line);
-    border-radius: 0.3rem;
-    background: var(--surface);
+    display: grid;
+    gap: 0.45rem;
+    margin-block-end: 0.85rem;
 }
 
-.ide-agent-turn > p {
+.ide-agent-turn p {
+    margin: 0;
     white-space: pre-wrap;
 }
 
-.ide-agent-turn button {
+.ide-agent-user {
+    padding: 0.45rem 0.55rem;
+    border-inline-start: 2px solid var(--accent);
+    border-radius: 0.25rem;
+    background: var(--surface);
+}
+
+.ide-agent-reply {
+    padding-inline: 0.2rem;
+}
+
+.ide-agent-activity summary {
+    cursor: pointer;
+}
+
+.ide-agent-live, .ide-agent-activity ul {
+    margin: 0;
+    padding-inline-start: 1.2rem;
+}
+
+.ide-agent-activity li .ide-hint, .ide-agent-live li .ide-hint {
     display: block;
-    margin-block-start: 0.3rem;
+}
+
+.ide-agent-change {
+    justify-self: start;
     text-align: start;
     overflow-wrap: anywhere;
+}
+
+.ide-agent-form {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+    padding: 0.4rem;
+    border: 1px solid var(--ide-line);
+    border-radius: 0.4rem;
+    background: var(--surface);
+}
+
+.ide-agent-form textarea {
+    width: 100%;
+    resize: vertical;
+    max-height: 9rem;
+}
+
+.ide-agent-compose-actions select {
+    flex: 1;
+}
+
+.ide-agent-footer {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.4rem;
+}
+
+.ide-agent-footer a {
+    flex: none;
 }
 
 .ide-agent-review {

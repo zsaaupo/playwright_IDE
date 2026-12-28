@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}AI setup · eQA{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{% static 'css/ai-setup.css' %}">{% endblock %}
+{% block page_class %}project-page ai-page{% endblock %}
+{% block content %}
+<h1>AI setup</h1>
+<p class="account-email">Connections for {{ user.email }} are private to this account and available across your projects.</p>
+<div class="ai-grid">
+    <nav aria-label="AI providers">
+        {% for key, label, state in providers %}
+            <a href="{% url 'ai-provider' key %}" {% if key == provider %}aria-current="page"{% endif %}>
+                <strong>{{ label }}</strong><span>{{ state }}</span>
+            </a>
+        {% endfor %}
+    </nav>
+    <section class="panel">
+        <h2>{{ provider_name }}</h2>
+        <p class="account-email">{{ hint }} <a href="{{ key_url }}" target="_blank" rel="noreferrer">Get a credential ↗</a></p>
+        {% if problem %}<p class="field-errors" role="alert">{{ problem }}</p>{% endif %}
+        <form method="post" class="account-form" autocomplete="off">
+            {% csrf_token %}
+            {% include "components/form_fields.html" %}
+            <div class="ai-actions">
+                <button class="primary-button" type="submit" name="action" value="save">{% if current %}Save changes{% else %}Save connection{% endif %}</button>
+                <small>Credentials are encrypted before storage. Saved keys cannot be displayed.</small>
+            </div>
+        </form>
+        {% if current %}
+            <div class="ai-existing">
+                <h3>Saved connection</h3>
+                <p class="account-email">{{ current.model_ids|join:", " }} · Updated {{ current.updated_at|date:"M j, Y" }}</p>
+                {% if current.enabled %}
+                    <form method="post" class="ai-actions">
+                        {% csrf_token %}
+                        <button name="action" value="check" class="ai-secondary">Check connection</button>
+                        <small>Sends a short prompt to the first saved model. No project data is sent. Provider charges may apply.</small>
+                    </form>
+                {% endif %}
+                <details>
+                    <summary>Remove connection</summary>
+                    <form method="post">
+                        {% csrf_token %}
+                        <p class="account-email">Remove this credential from all your projects? Existing conversations will remain.</p>
+                        <button class="ai-secondary" name="action" value="remove">Confirm removal</button>
+                    </form>
+                </details>
+            </div>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

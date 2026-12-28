@@ -44,6 +44,10 @@ def native_terminal_allowed(user):
         and user.is_authenticated and user.is_active and user.email_verified_at is not None
     ):
         return False
+    # A host shell can read the server's database and encryption key. Restrict it
+    # to the trusted Windows operator, including on reconnect and periodic checks.
+    if settings.AI_ENCRYPTION_KEY and str(user.pk) != settings.TERMINAL_OWNER_ID:
+        return False
     return not ctypes.windll.shell32.IsUserAnAdmin()
 
 

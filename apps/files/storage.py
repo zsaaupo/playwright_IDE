@@ -279,10 +279,12 @@ class Workspace:
             page["next_cursor"] = f"{last['kind']}:{last['name']}"
         return page
 
-    def walk(self, *, exclude_folders=()):
+    def walk(self, *, exclude_folders=(), include_entry=None):
         folders = deque([""])
         while folders:
             for entry in self.entries(folders.popleft()):
+                if include_entry is not None and not include_entry(entry):
+                    continue
                 if entry["kind"] == "folder" and entry["name"].casefold() not in exclude_folders:
                     folders.append(entry["path"])
                 yield entry
@@ -406,6 +408,9 @@ class Workspace:
                 with NamedTemporaryFile(prefix=".eqa-save-", dir=path.parent, delete=False) as stream:
                     staged = Path(stream.name)
                     stream.write(data)
+                latest_path, latest = self.read_bytes(relative)
+                if latest_path != path or latest != current:
+                    raise WorkspaceProblem("edit_conflict", "This file changed while you were saving it.", 409)
                 staged.replace(path)
             finally:
                 if staged is not None:

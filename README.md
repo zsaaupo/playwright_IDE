@@ -1,6 +1,6 @@
 # eQA
 
-eQA is a Windows-first web IDE for Playwright automation with private project storage, Monaco, an integrated PowerShell terminal, and an optional AI assistant for reviewing test changes.
+eQA is a Windows-first web IDE for Playwright automation with private project storage, Monaco, an integrated PowerShell terminal, and an optional project coding agent.
 
 ## Local setup
 
@@ -141,13 +141,13 @@ For manual acceptance, open a TypeScript test and a page object, change both, an
 
 ### Local PowerShell terminal
 
-The native terminal is an opt-in feature for a trusted local Windows installation. Any signed-in, verified eQA account can open a terminal in a project it owns. PowerShell starts in the selected project workspace and runs with the Windows permissions of the Daphne process. Run Daphne as a standard, non-elevated Windows process on loopback.
+The native terminal is an opt-in feature for a trusted local Windows installation. When an AI encryption key is configured, set `EQA_TERMINAL_OWNER_ID` to the trusted host operator's numeric account ID from `/api/auth/me/`. Leaving it blank disables the native terminal in that configuration. PowerShell runs with the Windows permissions of the Daphne process, which can read server secrets. Run Daphne as a standard, non-elevated Windows process on loopback. Never give other accounts an unrestricted server shell.
 
 In the local `.env`, set `DEBUG=True` and `TERMINAL_ENABLED=True`. Set `TERMINAL_ORIGIN` to the exact local origin. The default origin is `http://127.0.0.1:8000`. Install the Windows requirements, run `npm run build`, restart with `python manage.py runserver 127.0.0.1:8000`, and sign in from that origin.
 
 Open a project and choose **New terminal** in the Terminal panel. Tabs can be renamed, resized, cleared, interrupted, or closed. Reloading the page reconnects to active terminals while the server is running. Sessions close after five minutes without a connected tab or thirty minutes without input or output. Signing out closes that login's terminals. Production settings disable native PowerShell.
 
-For manual acceptance, check the starting directory with `Get-Location`, make two tabs, rename one, and resize the panel. Run `Start-Sleep 30` and use **Interrupt**, then verify the same prompt accepts another command. Reload and confirm both tabs reconnect. Sign in as a second verified account and verify it can open a terminal for its own project and receives a 404 when requesting a ticket for the first account's project.
+For manual acceptance, check the starting directory with `Get-Location`, make two tabs, rename one, and resize the panel. Run `Start-Sleep 30` and use **Interrupt**, then verify the same prompt accepts another command. Reload and confirm both tabs reconnect. Confirm a different account cannot obtain a terminal ticket when the operator restriction is active.
 
 ### Open a project folder
 
@@ -189,24 +189,49 @@ For a single file, use `npm.cmd run qa -- tests/login.spec.ts`. Use `--grep '@sm
 
 ### AI assistant
 
-Install the updated Python requirements in `venv` and set `EQA_AI_ENABLED=True` in `.env`. Set `EQA_AI_PLAYWRIGHT_SKILL` to the path of your Playwright authoring skill in Markdown. An absolute Windows path or a path relative to the eQA project root works. Put the instructions the assistant needs in that file. The skill text is sent with each generation request.
+Each verified account manages its own credentials at **Profile → AI setup**. Connections are available across that account's projects. Each provider has one encrypted credential and up to 20 model IDs. No server-wide provider key is used. Remove obsolete provider API keys from the environment after users have connected.
 
-Configure at least one provider. The model list is comma-separated and should contain model IDs enabled for your API key.
+#### Server setup
 
-| Provider | API key variable | Model list variable |
+From the repository root, install the requirements and rebuild the editor. Generate the initial agents migration once, review it, and commit it before deploying. Apply the reviewed migration to each installation. The new table references the account and enforces one row per account and provider. Deleting an account also deletes its connections.
+
+```powershell
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+npm run build
+.\venv\Scripts\python.exe manage.py makemigrations agents
+.\venv\Scripts\python.exe manage.py migrate
+```
+
+Set `EQA_AI_ENABLED=True` and `EQA_AI_PLAYWRIGHT_SKILL=skills/playwright-tester/SKILL.md`. Set `EQA_AI_ENCRYPTION_KEY` to an independent Fernet key from a secret manager or use a local, Git-ignored `.env.ai` file. A nonempty environment or main `.env` value takes precedence. To create a local file once on a new installation, use the command below. It refuses to overwrite an existing file.
+
+```powershell
+.\venv\Scripts\python.exe -c "from cryptography.fernet import Fernet; open('.env.ai','x',encoding='ascii').write('EQA_AI_ENCRYPTION_KEY='+Fernet.generate_key().decode('ascii')+chr(10))"
+```
+
+Keep the encryption key private, outside project workspaces, and backed up separately from PostgreSQL. All server processes need the same key. Replacing or losing the key makes old credentials unreadable. A trusted host administrator with database and server key access can decrypt credentials. Use production settings with HTTPS and debug disabled for shared deployments. Restart Django after changing environment settings.
+
+#### Connect a provider
+
+| Provider | Credential | Model ID |
 | --- | --- | --- |
-| OpenAI | `EQA_AI_OPENAI_API_KEY` | `EQA_AI_OPENAI_MODELS` |
-| Anthropic | `EQA_AI_ANTHROPIC_API_KEY` | `EQA_AI_ANTHROPIC_MODELS` |
+| [OpenAI](https://platform.openai.com/api-keys) | OpenAI API key | A Responses API model enabled for your account |
+| [Anthropic Claude](https://console.anthropic.com/settings/keys) | Anthropic API key | An accessible Claude Messages model |
+| [Google Gemini](https://ai.google.dev/gemini-api/docs/openai) | Google AI Studio key | A compatible Gemini ID without the models/ prefix |
+| [GitHub Copilot](https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/authenticate) | A fine-grained GitHub token with Copilot access, OAuth user token or GitHub App user token | A model available to your Copilot account |
 
-The example configuration lists GPT-6.2 Sol with the API model ID `gpt-6.2-sol`. [OpenAI model documentation](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
+For GitHub, the Microsoft Copilot SDK uses a fresh runtime with no workspace tools, no stored CLI identity and a temporary working directory. To pre-download its matching runtime on the server, run `.\venv\Scripts\python.exe -m copilot download-runtime` under the server OS account.
 
-Restart Daphne and open a project's **AI assistant** panel. Select a model, enter a request, and add up to six saved workspace paths as context. Use **Use selected file** to reference an Explorer selection. Attach up to three UTF-8 text files of 12 KiB each, such as redacted logs or test data. The selected provider receives the request, skill, referenced files, attachments, target origin, and recent conversation context. Configured providers are available to verified accounts on this eQA installation. [OpenAI streaming](https://developers.openai.com/api/docs/guides/streaming-responses) · [Anthropic streaming](https://platform.claude.com/docs/en/build-with-claude/streaming)
+1. Choose a provider in **AI setup**. Paste the credential, enter model IDs separated by commas or new lines and save. A blank credential on an existing connection keeps the saved value.
+2. **Check connection** sends a short prompt using the first saved model. It sends no project context. Provider charges may apply. A successful save by itself only confirms storage.
+3. In the IDE's **Agent** panel, refresh the session list after changing connections. Open a session and select a model. The browser remembers that choice per user and project. Changing the model can send recent chat to a different provider. Start a new session to keep contexts separate.
+4. Disable or remove a connection to prevent new requests. A request already sent may complete. Removal does not revoke the original provider credential or delete conversations.
 
-Review each proposal's **Before** and **Proposed** contents, then apply or reject it. Updates compare the original saved file revision. For a new file, create its parent folder in Explorer first. Review applied scripts before running them from PowerShell with `npm.cmd run qa`. Test execution and Playwright report generation make no provider calls.
+#### Work with the agent
 
-Conversations, proposals, and reported token counts are stored per project under private storage and survive restarts. This feature uses the existing project ownership records and requires no new database migration. Delete a conversation from the assistant panel to remove its stored messages and proposals.
-
-For manual acceptance, request a new test in an authorized project and verify the file appears only after **Apply change**. Then request an update to a referenced file, save a separate change in Monaco, and verify the older proposal reports a conflict. Check **Stop**, reload a completed conversation, and verify another account cannot read it.
+- Open **Agent**, then choose **New session** or reopen a saved session. Ask a question or describe a code change. **Ctrl+Enter** sends the message. **Ask agent** or **Ctrl+I** in Monaco opens chat with a reference to the active saved file and selected line numbers.
+- The agent can list folders, search paths, and read supported source and text files in this project's private workspace. It can create files in existing folders and edit up to six files per message. Each file is limited to 48 KiB. The provider receives the project name, prompt, recent chat, configured guidance, and workspace tool results. Automatic filtering covers common secret patterns.
+- Workspace actions appear as the agent works. Select a saved change to compare its before and after content. The agent saves its edits when the reply finishes. Changes to existing files require matching saved revisions. If a file changed on disk, the edit stays available for review. Monaco keeps unsaved drafts and offers its existing Compare action.
+- Sessions and change history use private project storage. Provider credentials are encrypted separately in PostgreSQL. The agent has file tools. Run tests and commands from the project terminal.
 
 ## Automated tests
 

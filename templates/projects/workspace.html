@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="{% static 'vendor/monaco/workspace-files.css' %}">
 <link rel="stylesheet" href="{% static 'css/workspace.css' %}">
 <script src="{% static 'js/workspace.js' %}" defer></script>
-<script src="{% static 'js/workspace-assistant.js' %}" defer></script>
+<script src="{% static 'js/workspace-assistant.js' %}?v=3" defer></script>
 <script type="module" src="{% static 'vendor/monaco/workspace-files.js' %}"></script>
 {% if local_terminal %}
 <link rel="stylesheet" href="{% static 'vendor/monaco/workspace-terminal.css' %}">
@@ -32,6 +32,7 @@
                     <div class="ide-menu-items">
                         <a href="{% url 'projects:detail' project.id %}">Project overview</a>
                         <a href="{% url 'projects:settings' project.id %}">Project settings</a>
+                        <a href="{% url 'ai-setup' %}" target="_blank" rel="noopener">AI setup ↗</a>
                         <a href="{% url 'projects:dashboard' %}">All projects</a>
                     </div>
                 </details>
@@ -138,6 +139,7 @@
                     <div class="ide-panel-bar ide-editor-bar">
                         <h2 id="ide-editor-title" data-current-file>Editor</h2>
                         <div class="ide-file-controls" data-file-editor-actions hidden>
+                            <button type="button" data-editor-ask title="Open agent chat for the active file (Ctrl+I)">Ask agent</button>
                             <button type="button" data-file-compare>Compare</button>
                             <button type="button" data-file-save aria-keyshortcuts="Control+S Meta+S" disabled>Save</button>
                         </div>
@@ -244,7 +246,7 @@
              aria-valuemin="208" aria-valuemax="480" aria-valuenow="286"></div>
         <aside class="ide-side ide-assistant" id="ide-assistant" aria-labelledby="ide-assistant-title">
             <div class="ide-panel-bar">
-                <h2 id="ide-assistant-title">AI assistant</h2>
+                <h2 id="ide-assistant-title">Agent</h2>
                 <button class="ide-icon" type="button" data-toggle="assistant" data-drawer-close
                         aria-label="Close AI assistant" title="Close AI assistant"
                         aria-controls="ide-assistant" aria-expanded="true">×</button>

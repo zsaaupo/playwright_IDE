@@ -5,5 +5,7 @@ daphne==4.2.3
 psycopg==3.3.11
 python-dotenv==1.2.5
 httpx==0.28.1
+cryptography==51.0.1
+microsoft-copilot-sdk==2.0.16
 pywinpty==3.1.2; sys_platform == "win32"
 pywin32==312; sys_platform == "win32"

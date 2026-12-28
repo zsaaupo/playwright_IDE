@@ -1,0 +1,24 @@
+.ai-page { max-width: 62rem; }
+.ai-grid { display: grid; grid-template-columns: minmax(13rem, 1fr) minmax(0, 2.5fr); gap: 1.3rem; margin-top: 1.75rem; align-items: start; }
+.ai-grid nav { display: grid; gap: .3rem; }
+.ai-grid nav a { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .85rem; font-size: .9rem; color: var(--ink); border-radius: .55rem; }
+.ai-grid nav [aria-current] { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--accent); }
+.ai-grid nav span, .ai-actions small { color: var(--muted); font-size: .8rem; }
+.ai-grid h2 { font-weight: 650; font-size: 1.35rem; }
+.ai-grid h3 { font-weight: 600; }
+.ai-grid .field:has([type=checkbox]) { display: flex; align-items: center; gap: .6rem; }
+.ai-grid .field input[type=checkbox] { order: -1; width: 1rem; height: 1rem; accent-color: var(--accent); }
+.ai-existing { margin-top: 1.65rem; padding-top: 1.35rem; border-top: 1px solid var(--border); }
+.ai-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+.ai-actions small { flex: 1 1 12rem; }
+.ai-existing .ai-actions, .ai-grid details, .ai-grid .field-errors { margin-top: 1rem; }
+.ai-secondary { cursor: pointer; font-size: .88rem; font-weight: 600; padding: .6rem .85rem; border-radius: .45rem; border: 1px solid var(--border); }
+.ai-secondary:hover { border-color: currentColor; }
+.ai-grid details { color: var(--error); font-size: .88rem; }
+.ai-grid summary { cursor: pointer; }
+.ai-grid details button { margin-top: .7rem; }
+@media (max-width: 46rem) {
+    .ai-grid { grid-template-columns: minmax(0, 1fr); }
+    .ai-grid nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ai-grid nav a { flex-wrap: wrap; gap: .25rem; }
+}
