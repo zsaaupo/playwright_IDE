@@ -237,6 +237,8 @@ Keep the encryption key private, outside project workspaces, and backed up separ
 
 For GitHub, the Microsoft Copilot SDK uses a fresh runtime with no workspace tools, no stored CLI identity and a temporary working directory. To pre-download its matching runtime on the server, run `.\venv\Scripts\python.exe -m copilot download-runtime` under the server OS account.
 
+Each integration has its own Django app (`apps.openai`, `apps.anthropic`, `apps.gemini`, or `apps.copilot`) for its request format, response handling, and setup details. `apps.common.ai` provides shared setup, credential handling, assistant APIs, conversation storage, and workspace tools. The `agents` app owns the existing AI connection model and migrations.
+
 1. Choose a provider in **AI setup**. Paste the credential, enter model IDs separated by commas or new lines and save. A blank credential on an existing connection keeps the saved value.
 2. **Check connection** sends a short prompt using the first saved model. It sends no project context. Provider charges may apply. A successful save by itself only confirms storage.
 3. In the IDE's **Agent** panel, refresh the session list after changing connections. Open a session and select a model. The browser remembers that choice per user and project. Changing the model can send recent chat to a different provider. Start a new session to keep contexts separate.
@@ -253,7 +255,11 @@ For GitHub, the Microsoft Copilot SDK uses a fresh runtime with no workspace too
 
 Describe the workflows you want to cover, then select **Generate QA tests**. The agent reads relevant saved files and can propose Playwright specs under the existing `tests/` folder. For a hosted target, the agent receives the site's origin. Supply approved UI evidence or requirements for behavior that cannot be verified from saved files. The coverage summary records proposed work, existing specs cited by the agent, and gaps.
 
-Open a draft to compare its contents and choose **Apply change** or **Reject**. Only Apply writes the proposed files. If saved evidence or the destination changes, generate a new draft. Generated specs show **Not run**. To execute a reviewed suite, open the trusted sample's terminal in its intended isolated environment and run `npm.cmd run qa` if the project provides that script. Execution does not require a provider connection.
+Open a draft to compare its contents and choose **Apply change** or **Reject**. Only Apply writes the proposed files. If saved evidence or the destination changes, generate a new draft. Generated specs show **Not run**.
+
+Expand **Review Chrome and report setup** on a QA turn. Enter the port of the local application. Select **Start server.js on this port** only for a reviewed project whose server honors `PORT`. Otherwise start the application yourself. Preview the changes, then apply the reviewed setup. eQA creates a separate `playwright.eqa.config.cjs` for headed Google Chrome, screenshots and failure traces. It copies the bundled standalone reporter into `qa/report/` and keeps an existing different `qa` script as `qa:previous` when that name is available.
+
+After reviewing the scripts and applying the specs, run `npm.cmd run qa` manually in the trusted Windows project terminal with Google Chrome installed. The command can install local project dependencies and runs the suite with the reviewed configuration. The standalone report is saved at `qa-reports/latest.html`. Failure traces are kept separately under the individual run's `artifacts/` folder. This workflow uses no AI connection during execution.
 
 If generation reports a missing `tests/` folder, create it in Explorer and retry. Imported projects keep their existing scripts, so inspect `package.json` for the correct Playwright command. If a stream disconnects, reopen the session and check for a saved draft before sending the prompt again. The local terminal by itself provides no isolation for untrusted code.
 

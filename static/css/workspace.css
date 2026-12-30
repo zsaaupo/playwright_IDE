@@ -718,6 +718,24 @@
     cursor: pointer;
 }
 
+.ide-agent-qa-setup > :not(summary) {
+    margin-block-start: 0.45rem;
+}
+
+.ide-agent-qa-controls {
+    display: grid;
+    gap: 0.35rem;
+}
+
+.ide-agent-qa-controls input[type="number"] {
+    inline-size: 7ch;
+}
+
+.ide-agent-qa-preview pre {
+    max-block-size: 12rem;
+    overflow: auto;
+}
+
 .ide-agent-live, .ide-agent-activity ul {
     margin: 0;
     padding-inline-start: 1.2rem;

@@ -4,7 +4,7 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
-from apps.agents.storage import discard_project_conversations
+from apps.common.ai.storage import discard_project_conversations
 
 from apps.execution.storage import discard_run_storage
 from apps.files.storage import discard_project_workspace

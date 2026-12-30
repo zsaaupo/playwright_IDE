@@ -17,17 +17,16 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_http_methods
 
+from apps.agents.models import AIConnection
+
 from .credentials import ConnectionProblem, cipher, encrypt_key, resolve_credential
-from .models import AIConnection
-from .providers import GEMINI_IDLE_SECONDS, PROVIDERS, ProviderProblem, stream_provider
+from .provider import ProviderProblem
+from .providers import INTEGRATIONS, PROVIDERS, get_provider, stream_provider
 
 
-HELP = {
-    "openai": ("OpenAI API key", "Use model IDs with access to the Responses API.", "https://platform.openai.com/api-keys"),
-    "anthropic": ("Anthropic API key", "Use Claude model IDs from your Anthropic account.", "https://console.anthropic.com/settings/keys"),
-    "gemini": ("Gemini API key", "Use Gemini model IDs without the models/ prefix.", "https://aistudio.google.com/apikey"),
-    "github": ("GitHub token", "Use a fine-grained token with Copilot access and a model available to your Copilot account.", "https://github.com/settings/personal-access-tokens"),
-}
+CREDENTIAL_PREFIXES = ("sk-",) + tuple(
+    prefix for integration in INTEGRATIONS.values() for prefix in integration.credential_prefixes
+)
 
 
 class ConnectionForm(forms.Form):
@@ -45,7 +44,7 @@ class ConnectionForm(forms.Form):
         self.provider = provider
         super().__init__(*args, **kwargs)
         key = self.fields["api_key"]
-        key.label = HELP[provider][0]
+        key.label = get_provider(provider).key_label
         if connection:
             key.required = False
             key.widget.attrs["placeholder"] = "Leave blank to keep the saved credential"
@@ -55,21 +54,19 @@ class ConnectionForm(forms.Form):
         token = self.cleaned_data["api_key"]
         if token and not re.fullmatch(r"[!-~]+", token):
             raise forms.ValidationError("Enter the credential without spaces or line breaks.")
-        for prefix, provider in (
-            (("gho_", "ghu_", "github_pat_", "ghp_"), "github"),
-            (("AIza",), "gemini"), (("sk-ant-",), "anthropic"), (("sk-proj-",), "openai"),
-        ):
-            if token.startswith(prefix) and self.provider != provider:
+        for provider, integration in INTEGRATIONS.items():
+            if self.provider != provider and token.startswith(integration.credential_prefixes):
                 raise forms.ValidationError("This credential appears to belong to another provider.")
-        if token and self.provider == "github" and not token.startswith(("github_pat_", "gho_", "ghu_")):
-            raise forms.ValidationError("Use a fine-grained token or a GitHub user access token.")
+        validate_token = get_provider(self.provider).validate_token
+        if token and validate_token and (problem := validate_token(token)):
+            raise forms.ValidationError(problem)
         return token
 
     def clean_models(self):
         ids = list(dict.fromkeys(value.strip() for value in re.split(r"[,\n]", self.cleaned_data["models"]) if value.strip()))
         if self.cleaned_data.get("api_key") in ids or not 1 <= len(ids) <= 20 or any(
             not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,119}", name)
-            or name.startswith(("sk-", "github_pat_", "gho_", "ghu_", "AIza", "ghp_"))
+            or name.startswith(CREDENTIAL_PREFIXES)
             for name in ids
         ):
             raise forms.ValidationError("Enter valid model IDs only. Put credentials in the password field.")
@@ -94,7 +91,7 @@ def save_connection(user, provider, values):
 async def check_access(provider, model, credential):
     # Deliberately omit history, attachments, project context and skill text.
     received = False
-    async with asyncio.timeout(GEMINI_IDLE_SECONDS + 30 if provider == "gemini" else 60):
+    async with asyncio.timeout(get_provider(provider).check_timeout):
         async with aclosing(stream_provider(
             provider, model, "Answer briefly.", "Reply with OK.", credential,
         )) as events:
@@ -116,6 +113,7 @@ def ai_setup(request, provider="openai"):
         raise PermissionDenied
     if provider not in PROVIDERS:
         raise Http404
+    integration = get_provider(provider)
     rows = {row.provider: row for row in user.ai_connections.defer("encrypted_key")}
     current = rows.get(provider)
     action = request.POST.get("action") if request.method == "POST" else None
@@ -149,7 +147,7 @@ def ai_setup(request, provider="openai"):
         problem = "The connection timed out. Check your model and try again."
     return render(request, "accounts/ai_setup.html", {
         "form": form, "current": current, "problem": problem, "provider": provider,
-        "provider_name": PROVIDERS[provider], "hint": HELP[provider][1], "key_url": HELP[provider][2],
+        "provider_name": PROVIDERS[provider], "hint": integration.setup_hint, "key_url": integration.key_url,
         "providers": [
             (key, label, "Enabled" if rows[key].enabled else "Disabled") if key in rows else (key, label, "Add")
             for key, label in PROVIDERS.items()

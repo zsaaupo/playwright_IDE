@@ -1,8 +1,8 @@
 from django.contrib import admin
 from django.urls import include, path
 
+from apps.common.ai.setup import ai_setup
 from apps.common.views import health
-from apps.agents.setup import ai_setup
 
 admin.site.site_header = "eQA administration"
 

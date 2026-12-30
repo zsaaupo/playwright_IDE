@@ -13,6 +13,6 @@ urlpatterns = [
     path("<uuid:project_id>/", view_api.ProjectDetailAPI.as_view(), name="detail"),
     path("<uuid:project_id>/open/", view_api.ProjectOpenAPI.as_view(), name="open"),
     path("<uuid:project_id>/files/", include("apps.files.urls")),
-    path("<uuid:project_id>/assistant/", include("apps.agents.urls")),
+    path("<uuid:project_id>/assistant/", include("apps.common.ai.urls")),
     path("<uuid:project_id>/terminal-ticket/", LocalTerminalTicketAPI.as_view(), name="terminal-ticket"),
 ]

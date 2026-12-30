@@ -132,6 +132,113 @@
         }
     }
 
+    function renderQASetup(article, turn) {
+        const details = element(article, "details", "ide-agent-activity ide-agent-qa-setup");
+        element(details, "summary", "", "Review Chrome and report setup");
+        if (turn.setup) {
+            element(details, "p", "ide-hint", `Setup applied for port ${turn.setup.port}. Manual command: npm run qa`);
+        }
+        element(details, "p", "ide-hint", "Select the local app port. Running QA manually requires Google Chrome.");
+
+        const controls = element(details, "div", "ide-agent-qa-controls");
+        const portLabel = element(controls, "label", "", "Local app port ");
+        const port = element(portLabel, "input", "");
+        port.type = "number";
+        port.min = "1024";
+        port.max = "65535";
+        port.step = "1";
+        port.required = true;
+        if (turn.setup) port.value = String(turn.setup.port);
+        const serverLabel = element(controls, "label", "");
+        const server = element(serverLabel, "input", "");
+        server.type = "checkbox";
+        server.checked = Boolean(turn.setup?.start_server);
+        serverLabel.append(" Start server.js on this port");
+
+        const buttons = element(details, "div", "ide-file-controls");
+        const previewButton = element(buttons, "button", "", "Preview QA setup");
+        const applyButton = element(buttons, "button", "", "Apply reviewed setup");
+        previewButton.type = applyButton.type = "button";
+        applyButton.hidden = true;
+        const review = element(details, "div", "ide-agent-qa-preview");
+        const setupStatus = element(details, "p", "ide-hint");
+        setupStatus.setAttribute("role", "status");
+        let plan;
+
+        function clearPreview() {
+            plan = null;
+            applyButton.hidden = true;
+            review.replaceChildren();
+        }
+
+        function showPreview(response) {
+            plan = response;
+            element(review, "p", "ide-hint", "Chrome · Headed · Screenshots · Failure traces · Standalone HTML report");
+            if (!plan.changes.length) element(review, "p", "ide-hint", "The setup files already match this preview.");
+            for (const change of plan.changes) {
+                const title = (change.action === "create" ? "Create " : "Update ") + change.path;
+                if (change.content === undefined) {
+                    element(review, "p", "ide-hint", title);
+                    continue;
+                }
+                const file = element(review, "details", "ide-agent-activity");
+                element(file, "summary", "", title);
+                if (change.before !== null) {
+                    element(file, "p", "ide-hint", "Before");
+                    element(file, "pre", "", change.before);
+                }
+                element(file, "p", "ide-hint", "After");
+                element(file, "pre", "", change.content);
+            }
+            applyButton.hidden = false;
+        }
+
+        async function requestSetup(apply) {
+            if (busy || (apply && !plan) || !port.reportValidity()) return;
+            const data = {port: port.valueAsNumber, start_server: server.checked};
+            if (apply) data.key = plan.key;
+            clearPreview();
+            busy = true;
+            saving = apply;
+            updateControls();
+            port.disabled = server.disabled = previewButton.disabled = applyButton.disabled = true;
+            setupStatus.textContent = apply ? "Applying setup…" : "Preparing preview…";
+            let applied = false;
+            try {
+                const result = await (await request(conversation.id + "/qa/" + turn.id + "/setup/", {
+                    method: "POST", data,
+                })).json();
+                if (apply) {
+                    turn.setup = result.setup;
+                    turn.qa_script = "present";
+                    applied = true;
+                    if (result.changed_paths.length) {
+                        workspace.dispatchEvent(new CustomEvent("workspace-agent-saved", {detail: {paths: result.changed_paths}}));
+                    }
+                    status.textContent = "QA setup applied. You can now run npm run qa manually.";
+                } else {
+                    showPreview(result);
+                    setupStatus.textContent = "Review the changes before applying.";
+                }
+            } catch (error) {
+                setupStatus.textContent = error.message;
+            } finally {
+                busy = false;
+                saving = false;
+                port.disabled = server.disabled = previewButton.disabled = applyButton.disabled = false;
+                updateControls();
+                if (applied) render();
+            }
+        }
+
+        for (const field of [port, server]) field.addEventListener("input", () => {
+            clearPreview();
+            setupStatus.textContent = "";
+        });
+        previewButton.addEventListener("click", () => requestSetup(false));
+        applyButton.addEventListener("click", () => requestSetup(true));
+    }
+
     function render() {
         find("[data-agent-title]").textContent = conversation?.title || "New session";
         messages.replaceChildren();
@@ -145,8 +252,19 @@
                 const list = element(details, "ul", "");
                 for (const step of turn.steps) addStep(list, step);
             }
+            if (turn.interruption) element(article, "p", "ide-hint", turn.interruption);
+            if (turn.workspace_notice) element(article, "p", "ide-hint", turn.workspace_notice);
             if (turn.summary) element(article, "p", "ide-agent-reply", turn.summary);
             renderCoverage(article, turn);
+            if (turn.intent === "qa_generate" && !turn.proposals.length && !turn.coverage?.length) {
+                const retry = element(article, "button", "ide-agent-change", "Edit and retry QA request");
+                retry.type = "button";
+                retry.addEventListener("click", () => {
+                    if (busy) return;
+                    message.value = turn.message;
+                    message.focus();
+                });
+            }
             for (const proposal of turn.proposals) {
                 const label = proposal.status === "applied" ? "Saved" :
                     proposal.status === "rejected" ? "Rejected" : "Review";
@@ -155,6 +273,7 @@
                 button.type = "button";
                 button.addEventListener("click", () => preview(proposal));
             }
+            if (turn.intent === "qa_generate") renderQASetup(article, turn);
         }
         messages.scrollTop = messages.scrollHeight;
         updateControls();
@@ -290,11 +409,22 @@
             conversation = saved;
             index.set(saved.id, saved);
             message.value = "";
-            const proposals = saved.turns.find((turn) => turn.id === turnId)?.proposals || [];
+            const turn = saved.turns.find((item) => item.id === turnId);
+            const proposals = turn?.proposals || [];
             showSavedChanges(proposals);
+            const applied = proposals.filter((proposal) => proposal.status === "applied").length;
             const pending = proposals.filter((proposal) => proposal.status === "pending").length;
-            status.textContent = pending ? (qa ? `${pending} QA ${pending === 1 ? "draft needs" : "drafts need"} review.` :
-                "Some changes need review.") : "";
+            if (turn?.interruption) {
+                status.textContent = "Generation stopped. Staged changes are ready for review.";
+            } else if (qa && pending) {
+                status.textContent = `${pending} QA ${pending === 1 ? "draft needs" : "drafts need"} review.`;
+            } else if (!qa && proposals.length) {
+                const savedMessage = applied === 0 ? "No workspace files were saved." :
+                    `${applied} workspace ${applied === 1 ? "file" : "files"} saved.`;
+                status.textContent = pending ? `${savedMessage} Some changes need review.` : savedMessage;
+            } else {
+                status.textContent = turn?.workspace_notice || "";
+            }
         } catch (error) {
             status.textContent = error.name === "AbortError" ? "Agent stopped. Reopen the session to check its latest state." : error.message;
         } finally {
@@ -320,6 +450,7 @@
             });
             Object.assign(selectedProposal, await response.json());
             showSavedChanges([selectedProposal]);
+            status.textContent = selectedProposal.status === "applied" ? "1 workspace file saved." : "Draft rejected.";
             dialog.close();
         } catch (error) {
             find("[data-agent-review-error]").textContent = error.message;

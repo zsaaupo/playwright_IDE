@@ -6,7 +6,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
 from django.views.decorators.debug import sensitive_variables
 
-from .models import AIConnection
+from apps.agents.models import AIConnection
 
 
 class ConnectionProblem(Exception):

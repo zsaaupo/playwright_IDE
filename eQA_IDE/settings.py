@@ -39,6 +39,10 @@ INSTALLED_APPS = [
     "apps.common",
     "apps.accounts",
     "apps.agents",
+    "apps.openai",
+    "apps.anthropic",
+    "apps.gemini",
+    "apps.copilot",
     "apps.projects",
     "apps.execution",
 ]
